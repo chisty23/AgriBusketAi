@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { calculateOrderItems } = require('../src/services/orders');
 const { isAssignedCourier, isActiveCourierProfile, validateDeliveryCompletion } = require('../src/services/deliveryAccess');
 const { canDeleteAccount } = require('../src/services/accountDeletion');
+const { isAuthorizedProfile } = require('../src/services/profileAccess');
 
 test('orders reject products without a verified stock quantity', () => {
   const products = new Map([['rice', { name: 'Rice', price: 100 }]]);
@@ -56,6 +57,16 @@ test('account deletion waits until failed deliveries are retried or formally clo
   assert.equal(canDeleteAccount([{ status: 'Delivered' }], [{ status: 'Dispatched' }]), false);
   assert.equal(canDeleteAccount([{ status: 'Cancelled' }], [{ status: 'Cancelled' }]), true);
   assert.equal(canDeleteAccount([], []), true);
+});
+
+test('authenticated API access requires an active profile with a matching role', () => {
+  assert.equal(isAuthorizedProfile({ role: 'customer', status: 'Active' }, 'customer'), true);
+  assert.equal(isAuthorizedProfile({ role: 'operations', status: 'Active' }, 'operations'), true);
+  assert.equal(isAuthorizedProfile({ role: 'delivery' }, 'delivery'), true);
+  assert.equal(isAuthorizedProfile({ role: 'customer', status: 'Deletion pending' }, 'customer'), false);
+  assert.equal(isAuthorizedProfile({ role: 'customer', status: 'Active' }, 'operations'), false);
+  assert.equal(isAuthorizedProfile({ role: 'operations', status: 'Active' }, 'customer'), false);
+  assert.equal(isAuthorizedProfile(null, 'customer'), false);
 });
 
 test('inactive and non-delivery accounts cannot receive courier assignments', () => {
