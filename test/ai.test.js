@@ -518,3 +518,11 @@ test('conversation fallback does not redirect users to the business menu', () =>
   assert.match(conversationFallback('I had a bad day'), /conversation service/i);
   assert.match(conversationFallback('আজ মন খারাপ'), /কথোপকথনের সেবা/);
 });
+
+test('local conversation fallback handles simple Bangla chat and arithmetic during provider outage', () => {
+  const { localConversationalFallback } = require('../src/ai/openrouter');
+  assert.equal(localConversationalFallback('2+3=?'), '5');
+  assert.equal(localConversationalFallback('কিরে'), 'এই তো, আছি! বলো, কী খবর?');
+  assert.match(localConversationalFallback('তোমার কি খবর'), /আমি ভালো আছি/);
+  assert.equal(localConversationalFallback('What is the capital of Japan?'), null);
+});
