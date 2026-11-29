@@ -6,7 +6,7 @@ const { auth, db, projectId } = require('./src/firebase');
 const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, listOrdersSince } = require('./src/repositories/firestore');
 const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
 const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('./src/services/orderInventory');
-const { isAssignedCourier, isActiveCourierProfile, failedDeliveryRetryUpdates } = require('./src/services/deliveryAccess');
+const { isAssignedCourier, isActiveCourierProfile, validateDeliveryCompletion, failedDeliveryRetryUpdates } = require('./src/services/deliveryAccess');
 const { resolveProductStockUpdate } = require('./src/services/productStock');
 const { canDeleteAccount } = require('./src/services/accountDeletion');
 const {
@@ -932,23 +932,18 @@ app.put('/api/deliveries/:id', requireAuth, requireRole('delivery'), asyncRoute(
   await db.runTransaction(async transaction => {
     const deliverySnapshot = await transaction.get(deliveryRef);
     const orderSnapshot = await transaction.get(orderRef);
-    if (!deliverySnapshot.exists) {
-      const error = new Error('Delivery not found.');
-      error.status = 404;
-      throw error;
-    }
-    if (!isAssignedCourier(deliverySnapshot.data(), req.auth.uid)) {
-      const error = new Error('This delivery is not assigned to your account.');
-      error.status = 403;
-      throw error;
-    }
-    if (deliverySnapshot.data().status !== 'Dispatched') {
-      const error = new Error('Only dispatched deliveries can be completed.');
-      error.status = 409;
+    const completionError = validateDeliveryCompletion(
+      deliverySnapshot.exists ? { ...deliverySnapshot.data(), id: deliverySnapshot.id } : null,
+      orderSnapshot.exists ? { ...orderSnapshot.data(), id: orderSnapshot.id } : null,
+      req.auth.uid
+    );
+    if (completionError) {
+      const error = new Error(completionError.message);
+      error.status = completionError.status;
       throw error;
     }
     transaction.update(deliveryRef, { status, outcomeNote: outcomeNote.trim(), updatedAt: FieldValue.serverTimestamp() });
-    if (orderSnapshot.exists) transaction.update(orderRef, { status, updatedAt: FieldValue.serverTimestamp() });
+    transaction.update(orderRef, { status, updatedAt: FieldValue.serverTimestamp() });
   });
   return res.json({ success: true, status });
 }));
