@@ -1,0 +1,2557 @@
+/**
+ * ============================================================================
+ * AgriBasket Client Application (Vanilla JavaScript DOM + REST API Integration)
+ * Architecture Flow:
+ * [DOM User Input] -> [Client-Side Validation] -> [Authenticated REST API]
+ * -> [Node.js / Express Server] -> [Firebase Authentication / Firestore]
+ * -> [DOM Dynamic Manipulation (Immediate Re-render without full page reload)]
+ * ============================================================================
+ */
+
+// ----------------------------------------------------------------------------
+// 1. GLOBAL STATE & CONFIGURATION
+// ----------------------------------------------------------------------------
+const API_BASE_URL = window.location.protocol === 'file:'
+  ? 'http://localhost:3000'
+  : (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ? '' : 'https://agribusketai.onrender.com');
+
+let products = [
+  // Rice and Grains
+  { id: 'rice', name: 'Miniket rice', category: 'Rice and grains', detail: 'Premium · 5 kg', price: 420, stock: 'In stock', emoji: '🌾', image_url: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=500&q=80' },
+  { id: 'nazir', name: 'Nazirshail rice', category: 'Rice and grains', detail: 'Regular · 5 kg', price: 390, stock: 'In stock', emoji: '🌾', image_url: 'https://images.unsplash.com/photo-1536304929831-ee1ca9d44906?auto=format&fit=crop&w=500&q=80' },
+  { id: 'chinigura', name: 'Chinigura Aromatic Rice', category: 'Rice and grains', detail: 'Polao grade · 1 kg', price: 160, stock: 'In stock', emoji: '🍚', image_url: 'https://images.unsplash.com/photo-1516684732162-798a0062be99?auto=format&fit=crop&w=500&q=80' },
+  { id: 'atta', name: 'Wheat atta', category: 'Rice and grains', detail: 'Chakki whole wheat · 2 kg', price: 110, stock: 'In stock', emoji: '🥖', image_url: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=500&q=80' },
+  { id: 'maida', name: 'Refined Maida', category: 'Rice and grains', detail: 'Super refined · 1 kg', price: 75, stock: 'In stock', emoji: '🌾', image_url: 'https://images.unsplash.com/photo-1574316071802-0d684efa7bf5?auto=format&fit=crop&w=500&q=80' },
+  { id: 'suji', name: 'Semolina Suji', category: 'Rice and grains', detail: 'Roast grade · 500 g', price: 45, stock: 'In stock', emoji: '🥣', image_url: 'https://images.unsplash.com/photo-1608755728617-aefab37d2edd?auto=format&fit=crop&w=500&q=80' },
+
+  // Pulses (Dal)
+  { id: 'dal', name: 'Masoor dal', category: 'Pulses', detail: 'Deshi whole · 1 kg', price: 145, stock: 'In stock', emoji: '🫘', image_url: 'https://images.unsplash.com/photo-1585994192701-f1a505c817ee?auto=format&fit=crop&w=500&q=80' },
+  { id: 'moong', name: 'Moong dal', category: 'Pulses', detail: 'Yellow split · 1 kg', price: 165, stock: 'Low stock', emoji: '🫘', image_url: 'https://images.unsplash.com/photo-1596797038530-2c107229654b?auto=format&fit=crop&w=500&q=80' },
+  { id: 'chola', name: 'Chickpeas / Chola', category: 'Pulses', detail: 'Australian brown · 1 kg', price: 120, stock: 'In stock', emoji: '🫘', image_url: 'https://images.unsplash.com/photo-1515543904379-3d757afe72e3?auto=format&fit=crop&w=500&q=80' },
+  { id: 'anchor', name: 'Anchor dal', category: 'Pulses', detail: 'Cooking grade · 1 kg', price: 85, stock: 'In stock', emoji: '🫘', image_url: 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?auto=format&fit=crop&w=500&q=80' },
+
+  // Oil & Ghee
+  { id: 'oil', name: 'Soybean oil', category: 'Oil', detail: 'Fortified · 2 L', price: 328, stock: 'In stock', emoji: '🫙', image_url: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=500&q=80' },
+  { id: 'mustard', name: 'Pure Mustard oil', category: 'Oil', detail: 'Cold pressed ghani · 1 L', price: 240, stock: 'In stock', emoji: '🍾', image_url: 'https://images.unsplash.com/photo-1608571423902-eed4a5ad8108?auto=format&fit=crop&w=500&q=80' },
+  { id: 'ghee', name: 'Deshi Cow Ghee', category: 'Oil', detail: 'Aromatic · 500 g', price: 480, stock: 'In stock', emoji: '🧈', image_url: 'https://images.unsplash.com/photo-1628088062854-d1870b4553da?auto=format&fit=crop&w=500&q=80' },
+  { id: 'sunflower', name: 'Sunflower Cooking Oil', category: 'Oil', detail: 'Heart healthy · 2 L', price: 410, stock: 'In stock', emoji: '🌻', image_url: 'https://images.unsplash.com/photo-1590779033100-9f60a05a013d?auto=format&fit=crop&w=500&q=80' },
+
+  // Produce
+  { id: 'potato', name: 'Potato', category: 'Produce', detail: 'Storage grade · 2 kg', price: 70, stock: 'In stock', emoji: '🥔', image_url: 'https://images.unsplash.com/photo-1518977676601-b53f82aba655?auto=format&fit=crop&w=500&q=80' },
+  { id: 'onion', name: 'Deshi Onion', category: 'Produce', detail: 'Local farm fresh · 1 kg', price: 65, stock: 'In stock', emoji: '🧅', image_url: 'https://images.unsplash.com/photo-1618512496248-a07fe83aa8cb?auto=format&fit=crop&w=500&q=80' },
+  { id: 'garlic', name: 'Garlic / Roshun', category: 'Produce', detail: 'Grade A · 500 g', price: 95, stock: 'In stock', emoji: '🧄', image_url: 'https://images.unsplash.com/photo-1540148426945-6cf22a6b2383?auto=format&fit=crop&w=500&q=80' },
+  { id: 'ginger', name: 'Fresh Ginger / Ada', category: 'Produce', detail: 'Cleaned roots · 500 g', price: 110, stock: 'In stock', emoji: '🫚', image_url: 'https://images.unsplash.com/photo-1615485290382-441e4d049cb5?auto=format&fit=crop&w=500&q=80' },
+
+  // Spices & Seasoning
+  { id: 'turmeric', name: 'Turmeric powder', category: 'Spices', detail: 'Purity tested · 200 g', price: 70, stock: 'In stock', emoji: '🟡', image_url: 'https://images.unsplash.com/photo-1615485500704-8e990f9900f7?auto=format&fit=crop&w=500&q=80' },
+  { id: 'chili', name: 'Red Chili powder', category: 'Spices', detail: 'Sun-dried hot · 200 g', price: 85, stock: 'In stock', emoji: '🌶️', image_url: 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=500&q=80' },
+  { id: 'coriander', name: 'Coriander / Dhonia', category: 'Spices', detail: 'Freshly ground · 200 g', price: 60, stock: 'In stock', emoji: '🌿', image_url: 'https://images.unsplash.com/photo-1599940824399-b87987ceb72a?auto=format&fit=crop&w=500&q=80' },
+  { id: 'cumin', name: 'Cumin seed / Jeera', category: 'Spices', detail: 'Aromatic whole · 100 g', price: 110, stock: 'In stock', emoji: '🌰', image_url: 'https://images.unsplash.com/photo-1596040033282-3e2840049216?auto=format&fit=crop&w=500&q=80' },
+  { id: 'salt', name: 'Iodized table salt', category: 'Spices', detail: 'Vacuum refined · 1 kg', price: 40, stock: 'In stock', emoji: '🧂', image_url: 'https://images.unsplash.com/photo-1518110925495-5fe2fda0442c?auto=format&fit=crop&w=500&q=80' },
+  { id: 'sugar', name: 'Deshi Cane Sugar', category: 'Spices', detail: 'Unrefined brown · 1 kg', price: 135, stock: 'In stock', emoji: '🍬', image_url: 'https://images.unsplash.com/photo-1581441363689-1f3c3c414635?auto=format&fit=crop&w=500&q=80' }
+];
+
+let basket = {};
+let schedule = 'Weekly';
+let category = 'All';
+let query = '';
+let role = 'guest';
+let page = 'account';
+let lastOrder = null;
+let userEarlierOrders = [];
+let cyclePaused = false;
+let toastTimer;
+
+// Current subscriber profile (populated dynamically when user signs up or logs in)
+let currentUser = null;
+let isLoggedIn = false;
+let isConnectedToApi = false;
+let authMode = 'login';
+let authToken = localStorage.getItem('agribasket_id_token');
+let authRefreshToken = localStorage.getItem('agribasket_refresh_token');
+let refreshRequest = null;
+
+const app = document.getElementById('app');
+
+async function apiFetch(url, options = {}, retry = true) {
+  const headers = new Headers(options.headers || {});
+  if (authToken) headers.set('Authorization', `Bearer ${authToken}`);
+  const response = await fetch(url, { ...options, headers });
+  if (response.status !== 401 || !retry || !authRefreshToken || String(url).includes('/api/auth/refresh')) {
+    return response;
+  }
+  try {
+    if (!refreshRequest) {
+      refreshRequest = fetch(`${API_BASE_URL}/api/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: authRefreshToken })
+      }).then(readApiResponse);
+    }
+    const refreshed = await refreshRequest;
+    refreshRequest = null;
+    saveAuthSession(refreshed.idToken, refreshed.uid, refreshed.refreshToken);
+    return apiFetch(url, options, false);
+  } catch (error) {
+    refreshRequest = null;
+    clearAuthSession();
+    return response;
+  }
+}
+
+function saveAuthSession(token, userId, newRefreshToken) {
+  authToken = token;
+  authRefreshToken = newRefreshToken || authRefreshToken;
+  localStorage.setItem('agribasket_id_token', token);
+  localStorage.setItem('agribasket_user_id', userId);
+  if (authRefreshToken) localStorage.setItem('agribasket_refresh_token', authRefreshToken);
+}
+
+function clearAuthSession() {
+  authToken = null;
+  authRefreshToken = null;
+  localStorage.removeItem('agribasket_id_token');
+  localStorage.removeItem('agribasket_refresh_token');
+  localStorage.removeItem('agribasket_user_id');
+}
+
+async function readApiResponse(response) {
+  const result = await response.json();
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || `Request failed (${response.status})`);
+  }
+  return result;
+}
+
+// ----------------------------------------------------------------------------
+// 2. HELPER UTILITIES & FORMATTERS
+// ----------------------------------------------------------------------------
+const money = n => 'Tk ' + Number(n).toLocaleString('en-BD');
+const subtotal = () => Object.entries(basket).reduce((sum, [id, quantity]) => {
+  const product = products.find(item => item.id === id);
+  return sum + (product ? product.price * quantity : 0);
+}, 0);
+const delivery = () => subtotal() ? 40 : 0;
+const total = () => subtotal() + delivery();
+
+function getInitials(name) {
+  if (!name) return 'AB';
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase();
+}
+
+function formatRole(r) {
+  if (r === 'operations') return 'Operations Manager';
+  if (r === 'delivery') return 'Delivery Courier';
+  return 'Subscriber';
+}
+
+function getCurrentRole() {
+  return (isLoggedIn && currentUser) ? (currentUser.role || 'customer') : 'guest';
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function notify(msg) {
+  const t = document.getElementById('toast');
+  if (!t) return;
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+function getAnimatedLogoSvg(size = 40, idPrefix = 'hero') {
+  return `
+    <div class="brand-logo-animated" style="width:${size}px;height:${size}px">
+      <svg class="brand-svg" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="${idPrefix}LeafGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#34d399" />
+            <stop offset="100%" stop-color="#059669" />
+          </linearGradient>
+          <linearGradient id="${idPrefix}BasketGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#10b981" />
+            <stop offset="100%" stop-color="#047857" />
+          </linearGradient>
+          <linearGradient id="${idPrefix}AuraGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#ecfdf5" stop-opacity="0.95" />
+            <stop offset="100%" stop-color="#d1fae5" stop-opacity="0.3" />
+          </linearGradient>
+        </defs>
+        <circle class="logo-aura" cx="22" cy="22" r="20" fill="url(#${idPrefix}AuraGrad)" stroke="#a7f3d0" stroke-width="1.3" />
+        <path class="logo-basket" d="M11 20H33L30 33C29.7 34.5 28.3 35.5 26.8 35.5H17.2C15.7 35.5 14.3 34.5 14 33L11 20Z" fill="url(#${idPrefix}BasketGrad)" />
+        <path d="M13 24H31M15 28H29M18 32H26" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-opacity="0.45" />
+        <path d="M16 20C16 14.5 18.5 11 22 11C25.5 11 28 14.5 28 20" stroke="#047857" stroke-width="2.2" stroke-linecap="round" />
+        <g class="logo-sprout">
+          <path d="M22 20C22 13 16 10 16 10C16 10 16 16 22 20Z" fill="url(#${idPrefix}LeafGrad)" />
+          <path d="M22 20C22 14 27 11 27 11C27 11 27 17 22 20Z" fill="#10b981" />
+          <circle cx="22" cy="14" r="1.5" fill="#fef08a" class="sprout-glow" />
+        </g>
+      </svg>
+    </div>
+  `;
+}
+
+// ----------------------------------------------------------------------------
+// 3. CLIENT-SIDE VALIDATION FUNCTIONS
+// ----------------------------------------------------------------------------
+function validateEmail(email) {
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  return emailRegex.test(String(email).trim());
+}
+
+function validateLoginForm(email, password) {
+  if (!email || !email.trim()) {
+    return 'Please enter your email address.';
+  }
+  if (!validateEmail(email)) {
+    return 'Please enter a valid email format (e.g. subscriber@agribasket.com).';
+  }
+  if (!password || !password.trim()) {
+    return 'Please enter your password.';
+  }
+  return null;
+}
+
+function validateProfileForm(data) {
+  if (!data.full_name || !data.full_name.trim()) {
+    return 'Subscriber full name cannot be empty.';
+  }
+  if (!data.email || !data.email.trim()) {
+    return 'Email address cannot be empty.';
+  }
+  if (!validateEmail(data.email)) {
+    return 'Please provide a valid email format (e.g. name@domain.com).';
+  }
+  if (!data.phone || !data.phone.trim()) {
+    return 'Phone number cannot be empty.';
+  }
+  if (!data.delivery_address || !data.delivery_address.trim()) {
+    return 'Delivery address cannot be empty.';
+  }
+  if (!data.subscription_plan || !data.subscription_plan.trim()) {
+    return 'Subscription plan is required.';
+  }
+  return null;
+}
+
+// ----------------------------------------------------------------------------
+// 4. REST API CLIENT (fetch) & JSON PARSING
+// ----------------------------------------------------------------------------
+
+/**
+ * Fetch profile data from Node.js REST API: GET /api/profile/:id
+ * Injects response into currentUser and updates the DOM.
+ */
+async function fetchSubscriberProfile(id) {
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/profile/${id}`);
+    const result = await readApiResponse(response);
+
+    currentUser = result.data;
+    isLoggedIn = true;
+    role = currentUser.role || 'customer';
+    isConnectedToApi = true;
+    currentUser.id = currentUser.id || id;
+
+    // Update Header and Navigation DOM
+    updateHeaderDOM();
+    paintNav();
+
+    // If currently on account page, update account view
+    if (page === 'account') {
+      renderAccount();
+    }
+
+    return currentUser;
+  } catch (err) {
+    console.warn(`[AgriBasket API] Could not load profile #${id} from REST API:`, err.message);
+    clearAuthSession();
+    currentUser = null;
+    isLoggedIn = false;
+    role = 'guest';
+    updateHeaderDOM();
+    paintNav();
+    return null;
+  }
+}
+
+function applyBasketRecommendation() {
+  if (!basketRecommendation) return;
+  basket = Object.fromEntries(basketRecommendation.items.map(item => [item.productId, item.quantity]));
+  orderIdempotencyKey = null;
+  basketRecommendation = null;
+  paintNav();
+  renderBasket();
+}
+
+/**
+ * Authenticate against Node.js REST API: POST /api/login
+ */
+async function loginSubscriber(email, password) {
+  const response = await apiFetch(`${API_BASE_URL}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email.trim(), password })
+  });
+
+  const result = await readApiResponse(response);
+
+  currentUser = result.user;
+  isLoggedIn = true;
+  role = currentUser.role || 'customer';
+  isConnectedToApi = true;
+  saveAuthSession(result.idToken, currentUser.id, result.refreshToken);
+
+  if (currentUser.role === 'customer' || !currentUser.role) {
+    await loadUserOrdersFromMySQL();
+  }
+
+  updateHeaderDOM();
+  paintNav();
+  return currentUser;
+}
+
+/**
+ * Send updated profile data to Node.js REST API: PUT /api/profile/:id
+ */
+async function updateSubscriberProfile(id, updatedData) {
+  const response = await apiFetch(`${API_BASE_URL}/api/profile/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(updatedData)
+  });
+
+  const result = await readApiResponse(response);
+
+  currentUser = result.user;
+  isConnectedToApi = true;
+  updateHeaderDOM();
+  return currentUser;
+}
+
+// ----------------------------------------------------------------------------
+// 5. DOM MANIPULATION & DYNAMIC INJECTION
+// ----------------------------------------------------------------------------
+
+function updateHeaderDOM() {
+  const currentRole = getCurrentRole();
+  const avatarEl = document.getElementById('avatar');
+  if (avatarEl) {
+    if (isLoggedIn && currentUser) {
+      avatarEl.textContent = getInitials(currentUser.full_name);
+      avatarEl.title = `Signed in as ${currentUser.full_name} (${formatRole(currentRole)})`;
+    } else {
+      avatarEl.textContent = 'AB';
+      avatarEl.title = 'Sign In / Register';
+    }
+  }
+
+  const clusterPill = document.getElementById('clusterPill');
+  if (clusterPill) {
+    if (!isLoggedIn || !currentUser) {
+      clusterPill.textContent = 'Welcome · Please Sign In';
+    } else if (currentRole === 'operations') {
+      clusterPill.textContent = 'Staff · Operations Manager';
+    } else if (currentRole === 'delivery') {
+      clusterPill.textContent = 'Staff · Courier Fleet';
+    } else if (currentRole === 'customer' && currentUser) {
+      clusterPill.textContent = `${currentUser.delivery_area || 'Mirpur 10'} cluster`;
+    } else {
+      clusterPill.textContent = 'Dhaka cluster';
+    }
+  }
+}
+
+/**
+ * Inject subscriber data directly into DOM elements by semantic ID
+ * Re-renders DOM immediately without a full page reload!
+ */
+function injectProfileIntoDOM(user) {
+  const elements = {
+    'profile-name': user.full_name,
+    'profile-email': user.email,
+    'profile-phone': user.phone,
+    'profile-plan': user.subscription_plan,
+    'profile-schedule': user.delivery_schedule,
+    'profile-address': user.delivery_address,
+    'profile-area': user.delivery_area,
+    'profile-next-delivery': user.next_delivery_date || 'Not scheduled',
+    'profile-status': user.status || 'Active',
+    'profile-cutoff': user.order_cutoff || 'Sun 15 Nov, 8:00 pm',
+    'profile-id-tag': `Subscriber #${user.id}`,
+    'sidebar-name': user.full_name,
+    'sidebar-email': user.email
+  };
+
+  for (const [id, value] of Object.entries(elements)) {
+    const el = document.getElementById(id);
+    if (el) {
+      el.textContent = value;
+    }
+  }
+
+  // Also populate the Edit Form fields
+  populateEditFormInputs(user);
+}
+
+function populateEditFormInputs(user) {
+  const nameInput = document.getElementById('edit-name');
+  if (nameInput) nameInput.value = user.full_name || '';
+
+  const emailInput = document.getElementById('edit-email');
+  if (emailInput) emailInput.value = user.email || '';
+
+  const phoneInput = document.getElementById('edit-phone');
+  if (phoneInput) phoneInput.value = user.phone || '';
+
+  const planInput = document.getElementById('edit-plan');
+  if (planInput) planInput.value = user.subscription_plan || 'Family Essentials Pantry Box';
+
+  const scheduleInput = document.getElementById('edit-schedule');
+  if (scheduleInput) scheduleInput.value = user.delivery_schedule || 'Weekly';
+
+  const addressInput = document.getElementById('edit-address');
+  if (addressInput) addressInput.value = user.delivery_address || '';
+
+  const areaInput = document.getElementById('edit-area');
+  if (areaInput) areaInput.value = user.delivery_area || 'Mirpur 10';
+
+  const nextDeliveryInput = document.getElementById('edit-next-delivery');
+  if (nextDeliveryInput) nextDeliveryInput.value = user.next_delivery_date || 'Monday, 23 Nov 2026';
+}
+
+// ----------------------------------------------------------------------------
+// 6. EVENT HANDLERS (Login, Profile Update, Logout)
+// ----------------------------------------------------------------------------
+
+async function handleLogin(event) {
+  if (event) event.preventDefault();
+
+  const emailInput = document.getElementById('login-email');
+  const passwordInput = document.getElementById('login-password');
+  const errorBox = document.getElementById('login-error');
+  const loginBtn = document.getElementById('login-btn');
+
+  const email = emailInput ? emailInput.value.trim() : '';
+  const password = passwordInput ? passwordInput.value : '';
+
+  // 1. Client-Side Input Validation
+  const validationError = validateLoginForm(email, password);
+  if (validationError) {
+    if (errorBox) {
+      errorBox.textContent = validationError;
+      errorBox.style.display = 'block';
+    }
+    return;
+  }
+
+  if (errorBox) errorBox.style.display = 'none';
+  if (loginBtn) {
+    loginBtn.disabled = true;
+    loginBtn.textContent = 'Authenticating...';
+  }
+
+  try {
+    // 2. REST API Request (POST /api/login)
+    await loginSubscriber(email, password);
+    notify(`Welcome back, ${currentUser.full_name} (${formatRole(currentUser.role)})!`);
+    
+    // Redirect user to their stakeholder primary workspace
+    if (currentUser.role === 'operations') {
+      showPage('procurement');
+    } else if (currentUser.role === 'delivery') {
+      showPage('deliveries');
+    } else {
+      showPage('catalogue');
+    }
+  } catch (err) {
+    if (errorBox) {
+      errorBox.textContent = err.message || 'Authentication failed. Please verify credentials.';
+      errorBox.style.display = 'block';
+    }
+  } finally {
+    if (loginBtn) {
+      loginBtn.disabled = false;
+      loginBtn.textContent = 'Sign In';
+    }
+  }
+}
+
+function toggleSignupRoleFields(selectedRole) {
+  const subscriberFields = document.getElementById('subscriber-specific-fields');
+  const addressLabel = document.getElementById('signup-address-label');
+  const addressInput = document.getElementById('signup-address');
+
+  if (subscriberFields) {
+    subscriberFields.style.display = (selectedRole === 'customer') ? 'block' : 'none';
+  }
+
+  if (addressLabel && addressInput) {
+    if (selectedRole === 'operations') {
+      addressLabel.textContent = 'Office / Hub Location *';
+      addressInput.placeholder = 'e.g. AgriBasket Central Hub, Mirpur 10';
+      if (!addressInput.value || !addressInput.value.includes('Hub')) {
+        addressInput.value = 'AgriBasket Central Operations Hub, Mirpur 10';
+      }
+    } else if (selectedRole === 'delivery') {
+      addressLabel.textContent = 'Depot / Base Station *';
+      addressInput.placeholder = 'e.g. Courier Distribution Depot, Mirpur 11';
+      if (!addressInput.value || !addressInput.value.includes('Depot')) {
+        addressInput.value = 'Mirpur Courier Fleet Depot, Mirpur 11';
+      }
+    } else {
+      addressLabel.textContent = 'Delivery Address *';
+      addressInput.placeholder = 'House 12, Road 5, Mirpur 10';
+      if (addressInput.value.includes('Hub') || addressInput.value.includes('Depot')) {
+        addressInput.value = '';
+      }
+    }
+  }
+}
+
+async function handleSignup(event) {
+  if (event) event.preventDefault();
+
+  const selectedRole = 'customer';
+
+  const nameInput = document.getElementById('signup-name');
+  const emailInput = document.getElementById('signup-email');
+  const passwordInput = document.getElementById('signup-password');
+  const phoneInput = document.getElementById('signup-phone');
+  const planInput = document.getElementById('signup-plan');
+  const scheduleInput = document.getElementById('signup-schedule');
+  const areaInput = document.getElementById('signup-area');
+  const addressInput = document.getElementById('signup-address');
+  const errorBox = document.getElementById('signup-error');
+  const signupBtn = document.getElementById('signup-btn');
+
+  const payload = {
+    full_name: nameInput ? nameInput.value.trim() : '',
+    email: emailInput ? emailInput.value.trim() : '',
+    password: passwordInput ? passwordInput.value : '',
+    phone: phoneInput ? phoneInput.value.trim() : '',
+    subscription_plan: selectedRole === 'customer' 
+      ? (planInput ? planInput.value : 'Family Essentials Pantry Box')
+      : (selectedRole === 'operations' ? 'Operations Management' : 'Fleet Dispatch'),
+    delivery_schedule: selectedRole === 'customer' 
+      ? (scheduleInput ? scheduleInput.value : 'Weekly')
+      : 'Daily',
+    delivery_area: areaInput ? areaInput.value : 'Mirpur 10',
+    delivery_address: addressInput ? addressInput.value.trim() : (selectedRole === 'customer' ? '' : 'AgriBasket Hub, Mirpur, Dhaka'),
+    next_delivery_date: 'Monday, 23 Nov 2026',
+    status: 'Active',
+    order_cutoff: 'Sun 15 Nov, 8:00 pm'
+  };
+
+  // Client-side validation
+  if (!payload.full_name || !payload.email || !payload.password || !payload.phone || !payload.delivery_address) {
+    if (errorBox) {
+      errorBox.textContent = 'Please fill out all required fields.';
+      errorBox.style.display = 'block';
+    }
+    return;
+  }
+
+  if (!validateEmail(payload.email)) {
+    if (errorBox) {
+      errorBox.textContent = 'Please provide a valid email format (e.g. user@domain.com).';
+      errorBox.style.display = 'block';
+    }
+    return;
+  }
+
+  if (payload.password.length < 8) {
+    if (errorBox) {
+      errorBox.textContent = 'Password must be at least 8 characters long.';
+      errorBox.style.display = 'block';
+    }
+    return;
+  }
+
+  if (errorBox) errorBox.style.display = 'none';
+  if (signupBtn) {
+    signupBtn.disabled = true;
+    signupBtn.textContent = 'Registering Account...';
+  }
+
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/profile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    const result = await readApiResponse(response);
+
+    currentUser = result.user;
+    isLoggedIn = true;
+    role = currentUser.role || 'customer';
+    isConnectedToApi = true;
+    authMode = 'login';
+    saveAuthSession(result.idToken, currentUser.id, result.refreshToken);
+
+    updateHeaderDOM();
+    paintNav();
+    notify(`Account registered! Welcome to AgriBasket, ${currentUser.full_name} (${formatRole(currentUser.role)})`);
+
+    if (currentUser.role === 'operations') {
+      showPage('procurement');
+    } else if (currentUser.role === 'delivery') {
+      showPage('deliveries');
+    } else {
+      showPage('catalogue');
+    }
+  } catch (err) {
+    if (errorBox) {
+      errorBox.textContent = err.message || 'Registration failed.';
+      errorBox.style.display = 'block';
+    }
+  } finally {
+    if (signupBtn) {
+      signupBtn.disabled = false;
+      signupBtn.textContent = 'Complete Registration';
+    }
+  }
+}
+
+async function handleProfileUpdate(event) {
+  if (event) event.preventDefault();
+
+  const alertBox = document.getElementById('edit-form-alert');
+  const saveBtn = document.getElementById('save-profile-btn');
+
+  // Harvest form data
+  const payload = {
+    full_name: document.getElementById('edit-name')?.value.trim() || '',
+    email: document.getElementById('edit-email')?.value.trim() || '',
+    phone: document.getElementById('edit-phone')?.value.trim() || '',
+    subscription_plan: document.getElementById('edit-plan')?.value || '',
+    delivery_schedule: document.getElementById('edit-schedule')?.value || 'Weekly',
+    delivery_address: document.getElementById('edit-address')?.value.trim() || '',
+    delivery_area: document.getElementById('edit-area')?.value || 'Mirpur 10',
+    next_delivery_date: document.getElementById('edit-next-delivery')?.value.trim() || ''
+  };
+
+  const passwordVal = document.getElementById('edit-password')?.value;
+  if (passwordVal && passwordVal.trim()) {
+    payload.password = passwordVal.trim();
+  }
+
+  // 1. Client-side input validation
+  const validationError = validateProfileForm(payload);
+  if (validationError) {
+    if (alertBox) {
+      alertBox.className = 'form-alert error';
+      alertBox.textContent = validationError;
+      alertBox.style.display = 'block';
+    }
+    return;
+  }
+
+  if (alertBox) alertBox.style.display = 'none';
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Saving to Database...';
+  }
+
+  try {
+    // 2. REST API Request (PUT /api/profile/:id)
+    const updated = await updateSubscriberProfile(currentUser.id, payload);
+
+    // 3. Immediate DOM Update without full page reload
+    injectProfileIntoDOM(updated);
+    updateHeaderDOM();
+
+    if (alertBox) {
+      alertBox.className = 'form-alert success';
+      alertBox.textContent = 'Profile and subscription updated successfully.';
+      alertBox.style.display = 'block';
+      setTimeout(() => {
+        if (alertBox) alertBox.style.display = 'none';
+      }, 3500);
+    }
+
+    notify('Profile updated successfully.');
+  } catch (err) {
+    console.error('Update error:', err);
+    if (alertBox) {
+      alertBox.className = 'form-alert error';
+      alertBox.textContent = `Update failed: ${err.message}`;
+      alertBox.style.display = 'block';
+    }
+    notify(`Profile update failed: ${err.message}`);
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Save Changes to Database';
+    }
+  }
+}
+
+function handleLogout() {
+  clearAuthSession();
+  currentUser = null;
+  isLoggedIn = false;
+  basket = {};
+  orderIdempotencyKey = null;
+  orderIdempotencyKey = null;
+  lastOrder = null;
+  userEarlierOrders = [];
+  role = 'guest';
+  authMode = 'login';
+  notify('Signed out from AgriBasket');
+  updateHeaderDOM();
+  paintNav();
+  showPage('account');
+}
+
+function fillLoginCredentials(email, password) {
+  const emailInput = document.getElementById('login-email');
+  const passwordInput = document.getElementById('login-password');
+  const errorBox = document.getElementById('login-error');
+
+  if (emailInput) emailInput.value = email;
+  if (passwordInput) passwordInput.value = password;
+  if (errorBox) errorBox.style.display = 'none';
+}
+
+function handleBrandClick() {
+  if (!isLoggedIn || !currentUser) {
+    authMode = 'login';
+    showPage('account');
+    return;
+  }
+  const currentRole = currentUser.role || 'customer';
+  if (currentRole === 'operations') {
+    showPage('procurement');
+  } else if (currentRole === 'delivery') {
+    showPage('deliveries');
+  } else {
+    showPage('catalogue');
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 7. NAVIGATION & ROLE-BASED ACCESS CONTROL (RBAC) ROUTING
+// ----------------------------------------------------------------------------
+
+function getNavLinks() {
+  if (!isLoggedIn || !currentUser) {
+    return [
+      ['account', 'Sign In'],
+      ['signup', 'Register']
+    ];
+  }
+
+  const currentRole = currentUser.role || 'customer';
+
+  if (currentRole === 'operations') {
+    return [
+      ['procurement', 'Procurement Hub'],
+      ['deliveries', 'Delivery Operations'],
+      ['sales', 'Sales Reports'],
+      ['account', 'Manager Profile']
+    ];
+  }
+
+  if (currentRole === 'delivery') {
+    return [
+      ['deliveries', 'Courier Stops'],
+      ['account', 'Courier Profile']
+    ];
+  }
+
+  // Customer (Authenticated Household Subscriber)
+  const basketCount = Object.values(basket).reduce((a, b) => a + b, 0);
+  return [
+    ['catalogue', 'Catalogue'],
+    ['basket', `Basket${basketCount ? ' (' + basketCount + ')' : ''}`],
+    ['orders', 'My Orders'],
+    ['account', 'My Profile']
+  ];
+}
+
+function paintNav() {
+  const links = getNavLinks();
+  const navEl = document.getElementById('nav');
+  if (navEl) {
+    navEl.innerHTML = links.map(([id, label]) => {
+      let isActive = false;
+      if (!isLoggedIn) {
+        if (id === 'signup') isActive = (authMode === 'signup');
+        else if (id === 'account') isActive = (authMode === 'login');
+      } else {
+        isActive = (page === id);
+      }
+      return `<button class="${isActive ? 'active' : ''}" onclick="showPage('${id}')">${label}</button>`;
+    }).join('');
+  }
+  updateHeaderDOM();
+}
+
+function showPage(p) {
+  // If not authenticated: lock all app features and route directly to Sign In / Register
+  if (!isLoggedIn || !currentUser) {
+    if (p === 'signup') {
+      authMode = 'signup';
+    } else {
+      authMode = 'login';
+    }
+    page = 'account';
+    paintNav();
+    renderAccount();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+
+  // Authenticated Role Access Guard
+  const currentRole = currentUser.role || 'customer';
+  if (currentRole === 'operations') {
+    const allowed = ['procurement', 'deliveries', 'sales', 'account'];
+    if (!allowed.includes(p)) p = 'procurement';
+  } else if (currentRole === 'delivery') {
+    const allowed = ['deliveries', 'account'];
+    if (!allowed.includes(p)) p = 'deliveries';
+  } else {
+    // Customer
+    const allowed = ['catalogue', 'basket', 'review', 'orders', 'account'];
+    if (!allowed.includes(p)) p = 'catalogue';
+  }
+
+  page = p;
+  paintNav();
+
+  if (p === 'catalogue') renderCatalogue();
+  else if (p === 'basket') renderBasket();
+  else if (p === 'review') renderReview();
+  else if (p === 'orders') {
+    renderOrders();
+    loadUserOrdersFromMySQL().then(() => renderOrders());
+  }
+  else if (p === 'account') renderAccount();
+  else if (p === 'procurement') {
+    renderProcurement();
+    Promise.all([loadOrdersForOperations(), loadDeliveriesFromMySQL(), loadProcurementData()])
+      .then(() => renderProcurement());
+  }
+  else if (p === 'deliveries') {
+    renderDeliveries();
+    loadDeliveriesFromMySQL().then(() => renderDeliveries());
+  }
+  else if (p === 'sales') {
+    renderSales();
+    loadSalesReport().then(() => renderSales());
+  }
+  else renderCatalogue();
+
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function setCategory(c) {
+  category = c;
+  renderCatalogue();
+}
+
+function changeQty(id, delta) {
+  const p = products.find(x => x.id === id);
+  if (!p || p.stock === 'Unavailable') return;
+  if (delta > 0 && Number.isFinite(p.stockQuantity) && (basket[id] || 0) >= p.stockQuantity) {
+    return notify('Requested quantity exceeds available stock.');
+  }
+  basket[id] = Math.max(0, (basket[id] || 0) + delta);
+  if (!basket[id]) delete basket[id];
+  orderIdempotencyKey = null;
+  renderCatalogue();
+}
+
+function addItem(id) {
+  const product = products.find(p => p.id === id);
+  if (!product || product.stock === 'Unavailable') return notify('This product is unavailable.');
+  if (Number.isFinite(product.stockQuantity) && (basket[id] || 0) >= product.stockQuantity) {
+    return notify('Requested quantity exceeds available stock.');
+  }
+  basket[id] = (basket[id] || 0) + 1;
+  orderIdempotencyKey = null;
+  paintNav();
+  notify(product.name + ' added to basket');
+}
+
+function basketQty(id, delta) {
+  basket[id] = Math.max(0, (basket[id] || 0) + delta);
+  if (!basket[id]) delete basket[id];
+  orderIdempotencyKey = null;
+  renderBasket();
+  paintNav();
+}
+
+function setSchedule(s) {
+  schedule = s;
+  orderIdempotencyKey = null;
+  renderBasket();
+}
+
+// ----------------------------------------------------------------------------
+// 8. PAGE RENDERING FUNCTIONS
+// ----------------------------------------------------------------------------
+
+function renderCatalogue() {
+  const cats = ['All', 'Rice and grains', 'Pulses', 'Oil', 'Produce', 'Spices'];
+  const list = products.filter(p => 
+    (category === 'All' || p.category === category) &&
+    (`${p.name} ${p.category} ${p.detail}`.toLowerCase().includes(query.toLowerCase()))
+  );
+
+  app.innerHTML = `
+    <div class="catalogue-top">
+      <div>
+        <div class="eyebrow">A pantry that follows your routine</div>
+        <h1 class="page-title">Catalogue</h1>
+        <p class="subhead">${escapeHtml(currentUser.delivery_area || 'Mirpur 10')} cluster <span> · </span> active products <span> · </span> prices set by the operator</p>
+      </div>
+      <input class="search" aria-label="Search staples" placeholder="⌕  Search staples" value="${escapeHtml(query)}" oninput="query=this.value;renderCatalogue()" />
+    </div>
+    <div class="categories">
+      ${cats.map(c => `<button class="chip ${category === c ? 'active' : ''}" onclick="setCategory('${c}')">${c}</button>`).join('')}
+    </div>
+    <div class="grid">
+      ${list.map(p => productCard(p)).join('') || '<div class="panel">No products match that search.</div>'}
+    </div>
+    <p class="footnote">Pick only what your household needs. You can change, skip, or pause a future cycle before the cutoff.</p>
+  `;
+}
+
+function productCard(p) {
+  const q = basket[p.id] || 1;
+  const none = p.stock === 'Unavailable';
+  const imgUrl = p.image_url || '';
+
+  return `
+    <article class="product">
+      <div class="product-photo-wrap">
+        ${imgUrl ? `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(p.name)}" class="product-photo" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'" />` : ''}
+        <div class="product-photo-fallback" style="${imgUrl ? 'display:none' : 'display:grid'}">${p.emoji}</div>
+        <span class="product-badge-emoji">${p.emoji}</span>
+      </div>
+      <div class="product-top">
+        <span class="category">${escapeHtml(p.category)}</span>
+        <span class="stock ${p.stock === 'In stock' ? 'good' : p.stock === 'Low stock' ? 'low' : 'none'}">${escapeHtml(p.stock)}</span>
+      </div>
+      <h3>${escapeHtml(p.name)}</h3>
+      <div class="detail">${escapeHtml(p.detail)}</div>
+      <div class="price">${money(p.price)}</div>
+      <div class="product-bottom">
+        <div class="qty">
+          <button aria-label="Decrease ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',-1)">−</button>
+          <span>${q}</span>
+          <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',1)">+</button>
+        </div>
+        <button class="primary" ${none ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? 'Unavailable' : 'Add'}</button>
+      </div>
+    </article>
+  `;
+}
+
+function renderBasket() {
+  if (!subtotal()) {
+    app.innerHTML = `
+      <div class="eyebrow">Your next delivery starts here</div>
+      <h1 class="page-title">Basket</h1>
+      <div class="panel empty">
+        <div class="product-visual">🧺</div>
+        <h2>Your basket is empty</h2>
+        <p>Add a few pantry staples to get started.</p>
+        <button class="primary" onclick="showPage('catalogue')">Browse catalogue</button>
+      </div>
+    `;
+    return;
+  }
+
+  app.innerHTML = `
+    <div class="eyebrow">Review your quantities and delivery rhythm</div>
+    <h1 class="page-title">Your basket</h1>
+    <p class="subhead">${Object.keys(basket).length} items <span> · </span> nothing is ordered until you confirm</p>
+    <div class="layout" style="margin-top:22px">
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Items</h2>
+            <span class="detail">Adjust quantities or remove an item</span>
+          </div>
+          <button class="outline" onclick="showPage('catalogue')">Continue shopping</button>
+        </div>
+        ${Object.entries(basket).map(([id, q]) => {
+          const p = products.find(x => x.id === id);
+          return `
+            <div class="line-item">
+              <div style="display:flex;align-items:center;gap:14px">
+                ${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,0.06)" />` : `<div style="width:48px;height:48px;border-radius:10px;background:#eef4ee;display:grid;place-items:center;font-size:22px">${p.emoji}</div>`}
+                <div>
+                  <span class="item-name">${escapeHtml(p.name)}</span>
+                  <span class="item-detail">${escapeHtml(p.detail)}</span>
+                </div>
+              </div>
+              <div class="stepper">
+                <button onclick="basketQty('${id}',-1)">−</button>
+                <strong>${q}</strong>
+                <button onclick="basketQty('${id}',1)">+</button>
+              </div>
+              <div class="item-price">
+                ${money(p.price * q)}
+                <button class="outline" style="display:block;padding:5px 8px;margin:6px 0 0 auto;font-size:10px" onclick="basketQty('${id}',-${q})">Remove</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+        <div class="review-block">
+          <div class="small-label">Delivery schedule</div>
+          <div class="choice-row">
+            ${[['One-time', 'A single delivery'], ['Weekly', 'Next cycle 16 Nov 2026'], ['Monthly', 'First delivery 16 Nov']].map(([s, t]) => `
+              <button class="choice ${schedule === s ? 'active' : ''}" onclick="setSchedule('${s}')">
+                <strong>${s}</strong>
+                <small>${t}</small>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+        <div class="callout">Editable until Sun 15 Nov, 8:00 pm. After cutoff, contact support to request a change.</div>
+      </section>
+      <aside class="panel">
+        <h2>Order total</h2>
+        <p class="detail">Delivery to ${escapeHtml(currentUser?.delivery_area || 'Mirpur 10')}</p>
+        ${totalsMarkup()}
+        <button class="primary full" onclick="showPage('review')">Review order</button>
+        <p class="footnote">Pay on delivery. No card or wallet checkout in this prototype.</p>
+      </aside>
+    </div>
+    <section class="panel" style="margin-top:20px">
+      <h2>Personalized weekly basket</h2>
+      <p class="detail">Suggestions are ranked from your order history and preferences; the budget is a hard cap.</p>
+      <label class="form-label" for="recommendation-budget">Budget (Tk)</label>
+      <input id="recommendation-budget" class="form-input" type="number" min="1" max="10000000" value="${basketBudget}" />
+      <button class="outline" style="margin-top:10px" onclick="requestBasketRecommendation()">Suggest a basket</button>
+      ${basketRecommendation ? `
+        <p class="item-detail">Suggested total: ${money(basketRecommendation.total)} · Remaining budget: ${money(basketRecommendation.remainingBudget)}</p>
+        <ul class="review-list">${basketRecommendation.items.map(item => {
+          const product = products.find(row => row.id === item.productId);
+          return `<li><span>${escapeHtml(product ? product.name : item.productId)} × ${item.quantity}</span><strong>${money(item.unitPrice * item.quantity)}</strong></li>`;
+        }).join('')}</ul>
+        <button class="primary" style="margin-top:10px" onclick="applyBasketRecommendation()">Use suggested basket</button>
+      ` : ''}
+    </section>
+  `;
+}
+
+function totalsMarkup() {
+  return `
+    <div class="totals">
+      <div class="total-row"><span>Subtotal</span><span>${money(subtotal())}</span></div>
+      <div class="total-row"><span>Delivery (${escapeHtml(currentUser?.delivery_area || 'Mirpur 10')})</span><span>${money(delivery())}</span></div>
+      <div class="total-row"><span>Discount</span><span>${money(0)}</span></div>
+      <div class="total-row grand"><span>Total</span><span>${money(total())}</span></div>
+    </div>
+  `;
+}
+
+function renderReview() {
+  app.innerHTML = `
+    <p class="crumb"><button class="outline" onclick="showPage('basket')">← Back to basket</button></p>
+    <div class="eyebrow">One last check before we confirm</div>
+    <h1 class="page-title">Review and confirm</h1>
+    <p class="subhead">Check the basket, the address, and the schedule. You can still go back.</p>
+    <div class="layout" style="margin-top:22px">
+      <section class="panel">
+        <h2>Order summary</h2>
+        <ul class="review-list">
+          ${Object.entries(basket).map(([id, q]) => {
+            const p = products.find(x => x.id === id);
+            return `<li><span>${p.name}, ${p.detail}<br><span class="item-detail">× ${q}</span></span><strong>${money(p.price * q)}</strong></li>`;
+          }).join('')}
+        </ul>
+        <div class="review-block">
+          <div class="small-label">Deliver to</div>
+          <strong id="review-user-name">${currentUser ? escapeHtml(currentUser.full_name) : 'Guest (Sign in to complete order)'}</strong><br>
+          <span id="review-user-address">${currentUser ? escapeHtml(currentUser.delivery_address) : 'Please sign in or register to specify address'}</span>
+        </div>
+        <div class="review-block">
+          <div class="small-label">Schedule</div>
+          <strong>${schedule}</strong> <span class="detail">· next cycle ${currentUser?.next_delivery_date ? escapeHtml(currentUser.next_delivery_date) : 'Monday 23 Nov 2026'}</span>
+          <div class="item-detail">Changes close ${currentUser?.order_cutoff ? escapeHtml(currentUser.order_cutoff) : 'Sunday 15 Nov 2026, 8:00 pm'}.</div>
+        </div>
+        <div class="review-block">
+          <div class="small-label">Payment</div>
+          <strong>Pay on delivery</strong>
+          <div class="item-detail">Cash when the order arrives. Card and mobile-wallet checkout are not part of this version.</div>
+        </div>
+      </section>
+      <aside class="panel">
+        <h2>Payment summary</h2>
+        ${totalsMarkup()}
+        <button class="primary full" onclick="confirmOrder()">Confirm order</button>
+        <p class="footnote">Confirming issues one order ID. Repeating the same submission does not create a second order.</p>
+      </aside>
+    </div>
+  `;
+}
+
+async function confirmOrder() {
+  if (!isLoggedIn || !currentUser) {
+    notify('Please sign in or register to place your subscription order.');
+    authMode = 'signup';
+    showPage('account');
+    return;
+  }
+
+  const orderItems = Object.entries(basket).map(([id, q]) => {
+    const p = products.find(x => x.id === id);
+    return { id, name: p.name, detail: p.detail, quantity: q, price: p.price };
+  });
+
+  const orderPayload = {
+    idempotencyKey: orderIdempotencyKey || (orderIdempotencyKey = crypto.randomUUID()),
+    user_id: currentUser.id,
+    customer_name: currentUser.full_name,
+    delivery_address: currentUser.delivery_address,
+    delivery_area: currentUser.delivery_area || 'Mirpur 10',
+    schedule,
+    subtotal: subtotal(),
+    delivery_fee: delivery(),
+    total_amount: total(),
+    items: orderItems
+  };
+
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(orderPayload)
+    });
+    const data = await readApiResponse(res);
+
+    basket = {};
+    cyclePaused = false;
+    await loadUserOrdersFromMySQL();
+    notify(`Order ${data.order.id} placed.`);
+    showPage('orders');
+  } catch (err) {
+    notify(`Order was not placed: ${err.message}`);
+  }
+}
+
+function renderOrders() {
+  if (!lastOrder) {
+    app.innerHTML = `
+      <div class="eyebrow">Your account · orders</div>
+      <h1 class="page-title">Your orders</h1>
+      <p class="subhead">Signed in as <span>${currentUser ? escapeHtml(currentUser.full_name) : 'Subscriber'}</span></p>
+      <div class="panel empty" style="margin-top:22px">
+        <div class="product-visual">📦</div>
+        <h2>No active orders yet</h2>
+        <p>Explore the catalogue and subscribe to your weekly pantry box.</p>
+        <button class="primary" onclick="showPage('catalogue')">Browse catalogue</button>
+      </div>
+    `;
+    return;
+  }
+
+  const entries = Object.entries(lastOrder.items || {});
+  const steps = ['Received', 'Confirmed', 'Preparing', 'Dispatched', 'Delivered'];
+  const statusIdx = steps.indexOf(lastOrder.status);
+  const activeIdx = statusIdx >= 0 ? statusIdx : 0;
+
+  let itemsHtml = '';
+  if (lastOrder.rawItems && lastOrder.rawItems.length) {
+    itemsHtml = lastOrder.rawItems.map(it => {
+      const name = it.productName || it.product_name || it.name || it.productId || it.product_id;
+      const detail = it.detail ? it.detail : '';
+      return `${escapeHtml(name)}${detail ? ', ' + escapeHtml(detail) : ''} × ${it.quantity}`;
+    }).join('<br>');
+  } else if (entries.length) {
+    itemsHtml = entries.map(([id, q]) => {
+      const prod = products.find(p => p.id === id);
+      return prod ? `${escapeHtml(prod.name)}, ${escapeHtml(prod.detail)} × ${q}` : `Item #${id} × ${q}`;
+    }).join('<br>');
+  } else {
+    itemsHtml = 'Items for the next cycle will appear here.';
+  }
+
+  const earlierList = userEarlierOrders;
+
+  app.innerHTML = `
+    <div class="eyebrow">Your account · order history</div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px">
+      <div>
+        <h1 class="page-title">Your orders</h1>
+        <p class="subhead">Signed in as <span id="orders-user-name">${currentUser ? escapeHtml(currentUser.full_name) : 'Guest'}</span> <span> · </span> Delivery status is refreshed from your order history when this page loads.</p>
+      </div>
+      <button class="outline" onclick="loadUserOrdersFromMySQL().then(() => renderOrders())">⟳ Refresh Orders</button>
+    </div>
+    <section class="order-card" style="margin-top:22px">
+      <header>
+        <div>
+          <strong>${escapeHtml(lastOrder.id)}</strong>
+          <div class="order-meta">Placed ${escapeHtml(lastOrder.date)}</div>
+        </div>
+        <span class="status">${escapeHtml(lastOrder.cycleStatus === 'Paused' ? 'Paused' : lastOrder.cycleStatus === 'Skipped' ? 'Skipped' : lastOrder.status)}</span>
+      </header>
+      <div class="timeline">
+        ${steps.map((s, i) => `
+          <div class="step ${i <= activeIdx ? 'done' : ''}">
+            <span class="dot"></span>${s}
+          </div>
+        `).join('')}
+      </div>
+      <div class="small-label">In this delivery</div>
+      <div class="detail">
+        ${itemsHtml}
+      </div>
+      <div class="order-meta" style="margin-top:14px">
+        ${escapeHtml(lastOrder.schedule)} · <span id="orders-user-address">${currentUser ? escapeHtml(currentUser.delivery_address) : 'Delivery address'}</span> · ${money(lastOrder.total)} · pay on delivery
+      </div>
+      <div style="display:flex;gap:9px;margin-top:16px;flex-wrap:wrap">
+        <button class="outline" onclick="updateOrderCycle('${lastOrder.cycleStatus === 'Paused' ? 'Active' : 'Paused'}')">
+          ${lastOrder.cycleStatus === 'Paused' ? 'Resume ' + lastOrder.schedule.toLowerCase() : 'Pause ' + lastOrder.schedule.toLowerCase()}
+        </button>
+        <button class="outline" onclick="updateOrderCycle('Skipped')">Skip this cycle</button>
+      </div>
+      <div class="callout">Pause and skip flags are saved on this order. Automatic recurring order generation and cutoff enforcement are not configured.</div>
+    </section>
+    <div class="section-bar">
+      <div>
+        <h2>Earlier orders</h2>
+        <span class="detail">Order status is loaded from your account history.</span>
+      </div>
+    </div>
+    <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      ${earlierList.map(ord => `
+        <div class="panel">
+          <strong>${escapeHtml(ord.id)}</strong>
+          <p class="detail">${escapeHtml(ord.date)}</p>
+          <span class="tag ${ord.c || (ord.status === 'Delivered' ? 'good' : (ord.status === 'Failed' || ord.status === 'Cancelled') ? 'warn' : '')}">${escapeHtml(ord.status)}</span>
+          ${ord.status === 'Failed' ? '<p class="item-detail">Not at the address. Order was not left.</p>' : ''}
+          ${ord.total ? `<p class="item-detail">${money(ord.total)}</p>` : ''}
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+// ----------------------------------------------------------------------------
+// 9. PROFILE & AUTHENTICATION VIEW (DOM Hooks, Live REST API, Edit Form)
+// ----------------------------------------------------------------------------
+
+function renderAccount() {
+  if (!isLoggedIn || !currentUser) {
+    if (authMode === 'signup') {
+      renderSignupView();
+    } else {
+      renderLoginView();
+    }
+    return;
+  }
+
+  const role = currentUser.role || 'customer';
+  if (role === 'operations') {
+    renderOperationsProfileView();
+  } else if (role === 'delivery') {
+    renderCourierProfileView();
+  } else {
+    renderSubscriberProfileView();
+  }
+}
+
+function renderLoginView() {
+  app.innerHTML = `
+    <div class="eyebrow">Role-Based Stakeholder Authentication</div>
+    <h1 class="page-title">Sign In to AgriBasket</h1>
+    <p class="subhead">Enter your account credentials to access your stakeholder workspace.</p>
+    
+    <div class="layout" style="margin-top:22px">
+      <section class="panel" style="max-width:560px">
+        <div class="panel-head">
+          <div>
+            <h2>Stakeholder Sign In</h2>
+            <span class="detail">Uses Firebase Authentication through the backend API.</span>
+          </div>
+        </div>
+
+        <div class="auth-hero-banner">
+          ${getAnimatedLogoSvg(58, 'loginHero')}
+          <div style="font-weight:900;font-size:20px;letter-spacing:-0.5px;color:var(--green-dark);margin-top:10px">AgriBasket Ecosystem</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px">Subscription Pantry & Farm Supply Chain · Firebase Authentication</div>
+        </div>
+
+        <form id="loginForm" onsubmit="handleLogin(event)">
+          <div id="login-error" class="form-alert error" style="display:none"></div>
+
+          <div class="form-group">
+            <label class="form-label" for="login-email">Email Address *</label>
+            <input type="email" id="login-email" class="form-input" placeholder="e.g. sadman@agribasket.com" required />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="login-password">Password *</label>
+            <input type="password" id="login-password" class="form-input" placeholder="••••••••" required />
+          </div>
+
+          <button type="submit" id="login-btn" class="primary full" style="margin-top:14px">Sign In to Dashboard</button>
+
+          <p class="detail" style="text-align:center;margin-top:14px">
+            Don't have an account yet? 
+            <a href="#" style="color:var(--green);font-weight:700;text-decoration:none" onclick="authMode='signup';renderAccount();return false">Create / Register an Account</a>
+          </p>
+        </form>
+
+      </section>
+
+      <aside class="panel">
+        <h2>Role-Based Access Control</h2>
+        <p class="detail">Stakeholder Workspaces in AgriBasket</p>
+        <div class="review-block">
+          <div class="small-label">1. Subscriber / Customer</div>
+          Browse pantry staples, assemble a basket, place orders, view delivery status, and pause or skip a cycle.
+        </div>
+        <div class="review-block">
+          <div class="small-label">2. Operations & Procurement</div>
+          Procurement forecasts, stock receipts, deliveries, and sales reports.
+        </div>
+        <div class="review-block" style="border-bottom:0">
+          <div class="small-label">3. Delivery Courier Fleet</div>
+          View delivery stops, addresses, and package counts; update a dispatched stop as delivered or failed.
+        </div>
+      </aside>
+    </div>
+  `;
+}
+
+function renderSignupView() {
+  app.innerHTML = `
+    <div class="eyebrow">Account Registration</div>
+    <h1 class="page-title">Register an AgriBasket Account</h1>
+    <p class="subhead">Create a customer account protected by Firebase Authentication.</p>
+    
+    <div class="layout" style="margin-top:22px">
+      <section class="panel" style="max-width:580px">
+        <div class="panel-head">
+          <div>
+            <h2>Create New Account</h2>
+            <span class="detail">Saves to table <code>users</code> via <code>POST /api/profile</code></span>
+          </div>
+        </div>
+
+        <div class="auth-hero-banner">
+          ${getAnimatedLogoSvg(58, 'signupHero')}
+          <div style="font-weight:900;font-size:20px;letter-spacing:-0.5px;color:var(--green-dark);margin-top:10px">Join AgriBasket Today</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px">Create your customer profile in Firebase.</div>
+        </div>
+
+        <form id="signupForm" onsubmit="handleSignup(event)">
+          <div id="signup-error" class="form-alert error" style="display:none"></div>
+
+          <div class="callout">Customer access is created at registration. Staff roles can only be assigned by an administrator.</div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="signup-name">Full Name *</label>
+              <input type="text" id="signup-name" class="form-input" placeholder="e.g. Ayesha Rahman" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="signup-email">Email Address *</label>
+              <input type="email" id="signup-email" class="form-input" placeholder="e.g. ayesha@gmail.com" required />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="signup-password">Password *</label>
+              <input type="password" id="signup-password" class="form-input" placeholder="At least 8 characters" minlength="8" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="signup-phone">Phone Number *</label>
+              <input type="text" id="signup-phone" class="form-input" placeholder="017xxxxxxxx" required />
+            </div>
+          </div>
+
+          <!-- Subscriber-specific Fields -->
+          <div id="subscriber-specific-fields">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="signup-plan">Subscription Box Type *</label>
+                <select id="signup-plan" class="form-input">
+                  <option value="Family Essentials Pantry Box">Family Essentials Pantry Box</option>
+                  <option value="Student Quick-Prep Box">Student Quick-Prep Box</option>
+                  <option value="Premium Organic Grain Box">Premium Organic Grain Box</option>
+                  <option value="Bulk Monthly Staples Box">Bulk Monthly Staples Box</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="signup-schedule">Delivery Schedule</label>
+                <select id="signup-schedule" class="form-input">
+                  <option value="Weekly">Weekly</option>
+                  <option value="Bi-weekly">Bi-weekly</option>
+                  <option value="Monthly">Monthly</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="signup-area">Assigned Cluster / Area</label>
+              <select id="signup-area" class="form-input">
+                <option value="Mirpur 10">Mirpur 10</option>
+                <option value="Mirpur 11">Mirpur 11</option>
+                <option value="Dhanmondi">Dhanmondi</option>
+                <option value="Gulshan">Gulshan</option>
+                <option value="Uttara">Uttara</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" id="signup-address-label" for="signup-address">Delivery Address *</label>
+              <input type="text" id="signup-address" class="form-input" placeholder="House 12, Road 5, Mirpur 10" required />
+            </div>
+          </div>
+
+          <button type="submit" id="signup-btn" class="primary full" style="margin-top:10px">Complete Registration</button>
+
+          <p class="detail" style="text-align:center;margin-top:14px">
+            Already have an account? 
+            <a href="#" style="color:var(--green);font-weight:700;text-decoration:none" onclick="authMode='login';renderAccount();return false">Back to Sign In</a>
+          </p>
+        </form>
+      </section>
+
+      <aside class="panel">
+        <h2>Secure account flow</h2>
+        <p class="detail">End-to-End Registration Architecture</p>
+        <div class="review-block">
+          <div class="small-label">Step 1: Customer account</div>
+          Registration creates customer accounts only; staff access is provisioned separately.
+        </div>
+        <div class="review-block">
+          <div class="small-label">Step 2: Firebase Authentication</div>
+          Firebase securely handles account credentials; Firestore stores the profile.
+        </div>
+        <div class="review-block" style="border-bottom:0">
+          <div class="small-label">Step 3: Customer access</div>
+          Sign in to browse the catalogue, manage your profile, and place orders. Staff access is assigned separately.
+        </div>
+      </aside>
+    </div>
+  `;
+}
+
+function renderSubscriberProfileView() {
+  app.innerHTML = `
+    <div class="eyebrow">Subscriber Profile & Management</div>
+    <h1 class="page-title">Profile & Subscription</h1>
+    <p class="subhead">Contact, subscription, and delivery details stored in Firestore.</p>
+
+    <div class="layout" style="margin-top:22px">
+      <div style="display:flex;flex-direction:column;gap:24px">
+        <!-- 1. USER PROFILE DISPLAY CARD -->
+        <section class="panel" id="subscriber-profile-card">
+          <div class="panel-head">
+            <div>
+              <h2>Subscriber Information</h2>
+              <span class="detail">Loaded from Firestore via the authenticated API (<span id="profile-id-tag">Subscriber #${currentUser.id}</span>)</span>
+            </div>
+            <span class="status" id="profile-status">${escapeHtml(currentUser.status || 'Active')}</span>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Subscriber Name</div>
+            <strong id="profile-name">${escapeHtml(currentUser.full_name)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Email Address</div>
+            <strong id="profile-email">${escapeHtml(currentUser.email)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Phone Number</div>
+            <strong id="profile-phone">${escapeHtml(currentUser.phone)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Subscription Plan / Box Type</div>
+            <strong id="profile-plan">${escapeHtml(currentUser.subscription_plan)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Delivery Schedule</div>
+            <strong id="profile-schedule">${escapeHtml(currentUser.delivery_schedule)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Delivery Address</div>
+            <strong id="profile-address">${escapeHtml(currentUser.delivery_address)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Delivery Area / Cluster</div>
+            <strong id="profile-area">${escapeHtml(currentUser.delivery_area)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Next Scheduled Delivery</div>
+            <strong id="profile-next-delivery">${escapeHtml(currentUser.next_delivery_date)}</strong>
+          </div>
+
+          <div class="review-block" style="border-bottom:0">
+            <div class="small-label">Order Cutoff Time</div>
+            <strong id="profile-cutoff">${escapeHtml(currentUser.order_cutoff || 'Sun 15 Nov, 8:00 pm')}</strong>
+          </div>
+        </section>
+
+        <!-- 2. EDIT PROFILE & SUBSCRIPTION FORM -->
+        <section class="panel" id="edit-profile-section">
+          <div class="panel-head">
+            <div>
+              <h2>Edit Profile / Subscription</h2>
+              <span class="detail">Send updates to your authenticated profile.</span>
+            </div>
+          </div>
+
+          <form id="editProfileForm" onsubmit="handleProfileUpdate(event)">
+            <div id="edit-form-alert" class="form-alert" style="display:none"></div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="edit-name">Subscriber Name *</label>
+                <input type="text" id="edit-name" class="form-input" value="${escapeHtml(currentUser.full_name)}" required />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="edit-email">Email Address *</label>
+                <input type="email" id="edit-email" class="form-input" value="${escapeHtml(currentUser.email)}" required />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="edit-phone">Phone Number *</label>
+                <input type="text" id="edit-phone" class="form-input" value="${escapeHtml(currentUser.phone)}" required />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="edit-plan">Subscription Plan / Box Type *</label>
+                <select id="edit-plan" class="form-input">
+                  <option value="Family Essentials Pantry Box" ${currentUser.subscription_plan === 'Family Essentials Pantry Box' ? 'selected' : ''}>Family Essentials Pantry Box</option>
+                  <option value="Student Quick-Prep Box" ${currentUser.subscription_plan === 'Student Quick-Prep Box' ? 'selected' : ''}>Student Quick-Prep Box</option>
+                  <option value="Premium Organic Grain Box" ${currentUser.subscription_plan === 'Premium Organic Grain Box' ? 'selected' : ''}>Premium Organic Grain Box</option>
+                  <option value="Bulk Monthly Staples Box" ${currentUser.subscription_plan === 'Bulk Monthly Staples Box' ? 'selected' : ''}>Bulk Monthly Staples Box</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="edit-schedule">Delivery Schedule</label>
+                <select id="edit-schedule" class="form-input">
+                  <option value="Weekly" ${currentUser.delivery_schedule === 'Weekly' ? 'selected' : ''}>Weekly</option>
+                  <option value="Bi-weekly" ${currentUser.delivery_schedule === 'Bi-weekly' ? 'selected' : ''}>Bi-weekly</option>
+                  <option value="Monthly" ${currentUser.delivery_schedule === 'Monthly' ? 'selected' : ''}>Monthly</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="edit-area">Delivery Area / Cluster</label>
+                <select id="edit-area" class="form-input">
+                  <option value="Mirpur 10" ${currentUser.delivery_area === 'Mirpur 10' ? 'selected' : ''}>Mirpur 10</option>
+                  <option value="Mirpur 11" ${currentUser.delivery_area === 'Mirpur 11' ? 'selected' : ''}>Mirpur 11</option>
+                  <option value="Dhanmondi" ${currentUser.delivery_area === 'Dhanmondi' ? 'selected' : ''}>Dhanmondi</option>
+                  <option value="Gulshan" ${currentUser.delivery_area === 'Gulshan' ? 'selected' : ''}>Gulshan</option>
+                  <option value="Uttara" ${currentUser.delivery_area === 'Uttara' ? 'selected' : ''}>Uttara</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="edit-address">Delivery Address *</label>
+              <input type="text" id="edit-address" class="form-input" value="${escapeHtml(currentUser.delivery_address)}" required />
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="edit-next-delivery">Next Scheduled Delivery Date</label>
+                <input type="text" id="edit-next-delivery" class="form-input" value="${escapeHtml(currentUser.next_delivery_date)}" />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="edit-password">New Password (optional)</label>
+                <input type="password" id="edit-password" class="form-input" placeholder="Leave blank to keep current" />
+              </div>
+            </div>
+
+            <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
+              <button type="submit" id="save-profile-btn" class="primary">Save Changes to Database</button>
+              <button type="button" class="outline" onclick="injectProfileIntoDOM(currentUser)">Reset Form</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <!-- SIDEBAR CONTROLS -->
+      <aside class="panel">
+        <h2>Subscriber Controls</h2>
+        <p class="detail">Manage session & account</p>
+
+        <div class="review-block">
+          <div class="small-label">Active Account</div>
+          <strong id="sidebar-name">${escapeHtml(currentUser.full_name)}</strong><br>
+          <span class="detail" id="sidebar-email">${escapeHtml(currentUser.email)}</span>
+        </div>
+
+        <div class="review-block">
+          <div class="small-label">Account Role</div>
+          <span class="tag ok">Subscriber</span>
+        </div>
+
+        <div class="review-block">
+          <div class="small-label">REST API Status</div>
+          <span class="api-badge online">● Firebase-backed API</span>
+        </div>
+
+        <button class="outline full" style="margin-top:16px" onclick="handleLogout()">Sign Out</button>
+      </aside>
+    </div>
+  `;
+}
+
+function renderOperationsProfileView() {
+  app.innerHTML = `
+    <div class="eyebrow">Operations & Procurement Workspace</div>
+    <h1 class="page-title">Manager Profile & Hub Controls</h1>
+    <p class="subhead">Staff profile and logistics configuration loaded from Firestore.</p>
+
+    <div class="layout" style="margin-top:22px">
+      <div style="display:flex;flex-direction:column;gap:24px">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Staff Information</h2>
+              <span class="detail">Operations Manager Account (ID #${currentUser.id})</span>
+            </div>
+            <span class="status">Operations Staff</span>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Manager Name</div>
+            <strong>${escapeHtml(currentUser.full_name)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Official Email</div>
+            <strong>${escapeHtml(currentUser.email)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Contact Phone</div>
+            <strong>${escapeHtml(currentUser.phone)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Assigned Distribution Cluster</div>
+            <strong>${escapeHtml(currentUser.delivery_area || 'Mirpur 10')} Cluster HQ</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Hub / Facility Location</div>
+            <strong>${escapeHtml(currentUser.delivery_address || 'Central Distribution Hub, Mirpur 10')}</strong>
+          </div>
+
+          <div class="review-block" style="border-bottom:0">
+            <div class="small-label">Assigned Responsibilities</div>
+            <div class="detail" style="line-height:1.6">
+              ✔ Four-week demand estimates when sufficient order history exists<br>
+              ✔ Procurement recommendations requiring administrator approval<br>
+              ✔ Stock receipt logging and numeric stock updates where counts are configured<br>
+              ✔ Delivery stop updates grouped by area (not road-optimized routes)
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Quick Workspace Navigation</h2>
+              <span class="detail">Direct shortcuts to manager operational modules</span>
+            </div>
+          </div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap">
+            <button class="primary" onclick="showPage('procurement')">Go to Procurement Hub</button>
+            <button class="outline" onclick="showPage('deliveries')">View Delivery Operations</button>
+            <button class="outline" onclick="showPage('sales')">Open Sales Reports</button>
+          </div>
+        </section>
+
+        <!-- Edit Profile / Password -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Update Account Details</h2>
+              <span class="detail">Save updates to your authenticated profile.</span>
+            </div>
+          </div>
+
+          <form id="editProfileForm" onsubmit="handleProfileUpdate(event)">
+            <div id="edit-form-alert" class="form-alert" style="display:none"></div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="edit-name">Manager Name *</label>
+                <input type="text" id="edit-name" class="form-input" value="${escapeHtml(currentUser.full_name)}" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="edit-email">Official Email *</label>
+                <input type="email" id="edit-email" class="form-input" value="${escapeHtml(currentUser.email)}" required />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="edit-phone">Contact Phone *</label>
+                <input type="text" id="edit-phone" class="form-input" value="${escapeHtml(currentUser.phone)}" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="edit-password">Change Password (optional)</label>
+                <input type="password" id="edit-password" class="form-input" placeholder="Leave blank to keep current" />
+              </div>
+            </div>
+
+            <input type="hidden" id="edit-address" value="${escapeHtml(currentUser.delivery_address || 'AgriBasket Central Hub')}" />
+            <input type="hidden" id="edit-area" value="${escapeHtml(currentUser.delivery_area || 'Mirpur 10')}" />
+            <input type="hidden" id="edit-plan" value="${escapeHtml(currentUser.subscription_plan || 'Operations Management')}" />
+            <input type="hidden" id="edit-schedule" value="Daily" />
+
+            <div style="display:flex;gap:10px;margin-top:16px">
+              <button type="submit" id="save-profile-btn" class="primary">Save Changes to Database</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <aside class="panel">
+        <h2>Manager Controls</h2>
+        <p class="detail">Active session & security</p>
+
+        <div class="review-block">
+          <div class="small-label">Signed In As</div>
+          <strong>${escapeHtml(currentUser.full_name)}</strong><br>
+          <span class="detail">${escapeHtml(currentUser.email)}</span>
+        </div>
+
+        <div class="review-block">
+          <div class="small-label">Role Privilege</div>
+          <span class="tag ok">Operations Manager</span>
+        </div>
+
+        <div class="review-block">
+          <div class="small-label">Account Authentication</div>
+          <span class="api-badge online">● Firebase-authenticated session</span>
+        </div>
+
+        <button class="outline full" style="margin-top:16px" onclick="handleLogout()">Sign Out</button>
+      </aside>
+    </div>
+  `;
+}
+
+function renderCourierProfileView() {
+  app.innerHTML = `
+    <div class="eyebrow">Delivery Fleet Workspace</div>
+    <h1 class="page-title">Courier Profile & Fleet Controls</h1>
+    <p class="subhead">Courier profile and assigned delivery routes loaded from Firestore.</p>
+
+    <div class="layout" style="margin-top:22px">
+      <div style="display:flex;flex-direction:column;gap:24px">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Courier Information</h2>
+              <span class="detail">Fleet Staff Account (ID #${currentUser.id})</span>
+            </div>
+            <span class="status">Active Courier</span>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Courier Name</div>
+            <strong>${escapeHtml(currentUser.full_name)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Courier Email</div>
+            <strong>${escapeHtml(currentUser.email)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Contact Phone</div>
+            <strong>${escapeHtml(currentUser.phone)}</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Delivery areas</div>
+            <strong>Shown from active delivery stops; individual courier assignments are not configured.</strong>
+          </div>
+
+          <div class="review-block">
+            <div class="small-label">Profile address</div>
+            <strong>${escapeHtml(currentUser.delivery_address || 'Distribution Fleet Depot, Mirpur 11')}</strong>
+          </div>
+
+          <div class="review-block" style="border-bottom:0">
+            <div class="small-label">Assigned Courier Duties</div>
+            <div class="detail" style="line-height:1.6">
+              ✔ View delivery stops available to the delivery role<br>
+              ✔ Save a delivered or failed outcome to Firestore<br>
+              ✔ Add an actual failure reason when marking a stop failed<br>
+              ✔ No location tracking or proof-of-delivery verification
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Active Stops</h2>
+              <span class="detail">Review your assigned stops for today's delivery cycle</span>
+            </div>
+          </div>
+          <button class="primary" onclick="showPage('deliveries')">Open My Delivery Stops</button>
+        </section>
+
+        <!-- Edit Profile / Password -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Update Courier Contact / Password</h2>
+              <span class="detail">Save updates to your authenticated profile.</span>
+            </div>
+          </div>
+
+          <form id="editProfileForm" onsubmit="handleProfileUpdate(event)">
+            <div id="edit-form-alert" class="form-alert" style="display:none"></div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="edit-name">Courier Name *</label>
+                <input type="text" id="edit-name" class="form-input" value="${escapeHtml(currentUser.full_name)}" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="edit-phone">Contact Phone *</label>
+                <input type="text" id="edit-phone" class="form-input" value="${escapeHtml(currentUser.phone)}" required />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="edit-email">Email Address *</label>
+                <input type="email" id="edit-email" class="form-input" value="${escapeHtml(currentUser.email)}" required />
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="edit-password">Change Password (optional)</label>
+                <input type="password" id="edit-password" class="form-input" placeholder="Leave blank to keep current" />
+              </div>
+            </div>
+
+            <input type="hidden" id="edit-address" value="${escapeHtml(currentUser.delivery_address || 'Distribution Fleet Depot, Mirpur 11')}" />
+            <input type="hidden" id="edit-area" value="${escapeHtml(currentUser.delivery_area || 'Mirpur 11')}" />
+            <input type="hidden" id="edit-plan" value="Fleet Dispatch" />
+            <input type="hidden" id="edit-schedule" value="Daily" />
+
+            <div style="display:flex;gap:10px;margin-top:16px">
+              <button type="submit" id="save-profile-btn" class="primary">Save Changes to Database</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <aside class="panel">
+        <h2>Courier Controls</h2>
+        <p class="detail">Active session & dispatch</p>
+
+        <div class="review-block">
+          <div class="small-label">Signed In As</div>
+          <strong>${escapeHtml(currentUser.full_name)}</strong><br>
+          <span class="detail">${escapeHtml(currentUser.email)}</span>
+        </div>
+
+        <div class="review-block">
+          <div class="small-label">Role Privilege</div>
+          <span class="tag ok">Delivery Courier</span>
+        </div>
+
+        <div class="review-block">
+          <div class="small-label">Delivery Access</div>
+          <span class="api-badge online">● Role-restricted workspace</span>
+        </div>
+
+        <button class="outline full" style="margin-top:16px" onclick="handleLogout()">Sign Out</button>
+      </aside>
+    </div>
+  `;
+}
+
+// Operations Views (Unchanged for compatibility)
+// ----------------------------------------------------------------------------
+// FULL-STACK STAKEHOLDER FUNCTIONS (Operations & Courier)
+// ----------------------------------------------------------------------------
+let liveDeliveries = [];
+let allCustomerOrders = [];
+let procurementNeeds = [];
+let stockReceipts = [];
+let inventorySummary = null;
+let salesReport = null;
+let assistantReply = null;
+let basketRecommendation = null;
+let deliveryGroups = null;
+let basketBudget = 5000;
+let orderIdempotencyKey = null;
+
+async function loadProductsFromMySQL() {
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/api/products`);
+    const data = await readApiResponse(res);
+    if (Array.isArray(data.data)) products = data.data;
+    if (page === 'catalogue') renderCatalogue();
+  } catch (err) {
+    products = [];
+    console.error('Products could not be loaded:', err.message);
+    if (isLoggedIn) notify(`Products could not be loaded: ${err.message}`);
+    if (page === 'catalogue') renderCatalogue();
+  }
+}
+
+async function loadDeliveriesFromMySQL() {
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/api/deliveries`);
+    const data = await readApiResponse(res);
+    liveDeliveries = Array.isArray(data.data) ? data.data : [];
+  } catch (err) {
+    liveDeliveries = [];
+    if (currentUser && ['operations', 'delivery'].includes(currentUser.role)) {
+      console.error('Deliveries could not be loaded:', err.message);
+      notify(`Deliveries could not be loaded: ${err.message}`);
+    }
+  }
+}
+
+async function loadUserOrdersFromMySQL() {
+  if (!currentUser || !currentUser.id) return;
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/api/orders/user/${currentUser.id}`);
+    const data = await readApiResponse(res);
+    if (data.success && Array.isArray(data.data) && data.data.length > 0) {
+      const orders = data.data;
+      const latest = orders[0];
+
+      const itemsMap = {};
+      if (latest.items && latest.items.length) {
+        latest.items.forEach(it => {
+          itemsMap[it.productId || it.product_id || it.id] = it.quantity;
+        });
+      }
+
+      const createdAt = latest.createdAt || latest.created_at;
+      const formattedDate = createdAt
+        ? new Date(createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+        : new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+      lastOrder = {
+        id: latest.id,
+        status: latest.status || 'Received',
+        cycleStatus: latest.cycleStatus || 'Active',
+        date: formattedDate,
+        items: itemsMap,
+        rawItems: latest.items || [],
+        schedule: latest.schedule || 'Weekly',
+        total: latest.totalAmount ?? latest.total_amount
+      };
+
+      userEarlierOrders = orders.slice(1).map(ord => ({
+        id: ord.id,
+        date: new Date(ord.createdAt || ord.created_at || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + (ord.schedule ? ord.schedule.toLowerCase() : 'weekly'),
+        status: ord.status,
+        total: ord.totalAmount ?? ord.total_amount,
+        c: ord.status === 'Delivered' ? 'good' : (ord.status === 'Failed' || ord.status === 'Cancelled') ? 'warn' : ''
+      }));
+    } else if (data.success && Array.isArray(data.data) && data.data.length === 0) {
+      lastOrder = null;
+      userEarlierOrders = [];
+    }
+  } catch (err) {
+    console.error('User orders could not be fetched:', err.message);
+    notify(`Orders could not be loaded: ${err.message}`);
+  }
+}
+
+async function loadOrdersForOperations() {
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/api/orders`);
+    const data = await readApiResponse(res);
+    if (data.success && data.data) {
+      allCustomerOrders = data.data;
+    }
+  } catch (err) {
+    allCustomerOrders = [];
+    if (currentUser && currentUser.role === 'operations') {
+      console.error('Orders could not be loaded:', err.message);
+      notify(`Orders could not be loaded: ${err.message}`);
+    }
+  }
+}
+
+async function loadProcurementData() {
+  try {
+    const [needsResponse, receiptsResponse, inventoryResponse] = await Promise.all([
+      apiFetch(`${API_BASE_URL}/api/ai/procurement`),
+      apiFetch(`${API_BASE_URL}/api/procurement/receipts`),
+      apiFetch(`${API_BASE_URL}/api/ai/inventory`)
+    ]);
+    const [needs, receipts, inventory] = await Promise.all([
+      readApiResponse(needsResponse),
+      readApiResponse(receiptsResponse),
+      readApiResponse(inventoryResponse)
+    ]);
+    procurementNeeds = needs.data || [];
+    stockReceipts = receipts.data || [];
+    inventorySummary = inventory.data || null;
+  } catch (err) {
+    procurementNeeds = [];
+    stockReceipts = [];
+    inventorySummary = null;
+    console.error('Procurement data could not be loaded:', err.message);
+    if (currentUser && currentUser.role === 'operations') {
+      notify(`Procurement data could not be loaded: ${err.message}`);
+    }
+  }
+}
+
+async function loadSalesReport() {
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/reports/sales`);
+    const result = await readApiResponse(response);
+    salesReport = result.data;
+  } catch (err) {
+    salesReport = null;
+    console.error('Sales report could not be loaded:', err.message);
+    if (currentUser && currentUser.role === 'operations') {
+      notify(`Sales report could not be loaded: ${err.message}`);
+    }
+  }
+}
+
+async function askBusinessAssistant(event) {
+  if (event) event.preventDefault();
+  const input = document.getElementById('business-question');
+  const question = input ? input.value.trim() : '';
+  if (!question) return notify('Enter a business question first.');
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/ai/business-assistant`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question })
+    });
+    assistantReply = await readApiResponse(response);
+    renderProcurement();
+  } catch (err) {
+    notify(`Assistant request failed: ${err.message}`);
+  }
+}
+
+async function requestBasketRecommendation() {
+  const budget = Number(document.getElementById('recommendation-budget')?.value);
+  if (!Number.isFinite(budget) || budget <= 0) return notify('Enter a positive basket budget.');
+  try {
+    basketBudget = budget;
+    const response = await apiFetch(`${API_BASE_URL}/api/ai/recommendations?budget=${encodeURIComponent(budget)}`);
+    const result = await readApiResponse(response);
+    basketRecommendation = result.data;
+    renderBasket();
+  } catch (err) {
+    notify(`Basket suggestion failed: ${err.message}`);
+  }
+}
+
+async function loadDeliveryGroups() {
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/ai/delivery-groups`);
+    const result = await readApiResponse(response);
+    deliveryGroups = result.data;
+    renderDeliveries();
+  } catch (err) {
+    notify(`Delivery grouping failed: ${err.message}`);
+  }
+}
+
+async function updateOrderStatus(orderId, newStatus) {
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/api/orders/${orderId}/status`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: newStatus })
+    });
+    await readApiResponse(res);
+    notify(`Order ${orderId} moved to ${newStatus}.`);
+    await loadOrdersForOperations();
+    renderProcurement();
+  } catch (err) {
+    notify(`Order status update failed: ${err.message}`);
+  }
+}
+
+async function updateOrderCycle(status) {
+  if (!lastOrder) return;
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/orders/${lastOrder.id}/cycle`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status })
+    });
+    await readApiResponse(response);
+    lastOrder.cycleStatus = status;
+    cyclePaused = status === 'Paused';
+    notify(status === 'Skipped' ? 'This order cycle was skipped.' : `Order cycle ${status.toLowerCase()}.`);
+    renderOrders();
+  } catch (err) {
+    notify(`Order cycle update failed: ${err.message}`);
+  }
+}
+
+async function saveStockReceipt() {
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/api/procurement/receipt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        productId: document.getElementById('receipt-product')?.value || '',
+        supplier_name: document.getElementById('receipt-supplier')?.value.trim() || '',
+        received_units: Number(document.getElementById('receipt-received')?.value),
+        accepted_units: Number(document.getElementById('receipt-accepted')?.value),
+        rejected_units: Number(document.getElementById('receipt-rejected')?.value),
+        unit_cost: Number(document.getElementById('receipt-unit-cost')?.value),
+        rejection_reason: document.getElementById('receipt-reason')?.value.trim() || ''
+      })
+    });
+    const data = await readApiResponse(res);
+    notify(`Stock receipt ${data.receiptId} saved.`);
+    await loadProcurementData();
+    renderProcurement();
+  } catch (err) {
+    notify(`Stock receipt failed: ${err.message}`);
+  }
+}
+
+async function createProduct(event) {
+  if (event) event.preventDefault();
+  const payload = {
+    name: document.getElementById('new-product-name')?.value.trim(),
+    category: document.getElementById('new-product-category')?.value.trim(),
+    detail: document.getElementById('new-product-detail')?.value.trim(),
+    price: Number(document.getElementById('new-product-price')?.value)
+  };
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/products`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    await readApiResponse(response);
+    await loadProductsFromMySQL();
+    notify('Product created.');
+    renderProcurement();
+  } catch (err) {
+    notify(`Product creation failed: ${err.message}`);
+  }
+}
+
+async function editProduct(id) {
+  const product = products.find(item => item.id === id);
+  if (!product) return;
+  const name = window.prompt('Product name', product.name);
+  if (name === null) return;
+  const category = window.prompt('Category', product.category);
+  if (category === null) return;
+  const detail = window.prompt('Pack / product detail', product.detail);
+  if (detail === null) return;
+  const priceValue = window.prompt('Unit price (Tk)', String(product.price));
+  if (priceValue === null) return;
+  const price = Number(priceValue);
+  const stockValue = window.prompt('Numeric stock units (blank leaves current value unchanged)', product.stockQuantity ?? '');
+  if (stockValue === null) return;
+  const update = { name: name.trim(), category: category.trim(), detail: detail.trim(), price };
+  if (stockValue.trim()) update.stockQuantity = Number(stockValue);
+  if (!update.name || !update.category || !Number.isFinite(price) || price <= 0
+      || (update.stockQuantity !== undefined && (!Number.isInteger(update.stockQuantity) || update.stockQuantity < 0))) {
+    return notify('Enter non-empty product fields, a positive price, and a non-negative integer stock quantity.');
+  }
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/products/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(update)
+    });
+    await readApiResponse(response);
+    await loadProductsFromMySQL();
+    notify('Product updated.');
+    renderProcurement();
+  } catch (err) {
+    notify(`Product update failed: ${err.message}`);
+  }
+}
+
+async function deleteProduct(id) {
+  if (!window.confirm('Mark this product unavailable? Existing order history will remain.')) return;
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/products/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await readApiResponse(response);
+    await loadProductsFromMySQL();
+    notify('Product marked unavailable.');
+    renderProcurement();
+  } catch (err) {
+    notify(`Product update failed: ${err.message}`);
+  }
+}
+
+async function updateDeliveryStop(id, newStatus) {
+  const outcomeNote = newStatus === 'Failed'
+    ? window.prompt('Enter the reason this delivery failed (required):')
+    : '';
+  if (outcomeNote === null) return;
+  if (newStatus === 'Failed' && !outcomeNote.trim()) {
+    return notify('Enter a failure reason before updating the stop.');
+  }
+  const stopObj = liveDeliveries.find(d => d.id === id);
+  const previousStatus = stopObj?.status;
+  if (stopObj) stopObj.status = newStatus;
+  renderDeliveries();
+
+  try {
+    const res = await apiFetch(`${API_BASE_URL}/api/deliveries/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        status: newStatus,
+        outcome_note: outcomeNote.trim()
+      })
+    });
+    await readApiResponse(res);
+    notify(`Stop ${id} marked as ${newStatus}.`);
+    await loadDeliveriesFromMySQL();
+    await loadOrdersForOperations();
+    renderDeliveries();
+  } catch (err) {
+    if (stopObj) stopObj.status = previousStatus;
+    renderDeliveries();
+    notify(`Delivery update failed: ${err.message}`);
+  }
+}
+
+function renderProcurement() {
+  const orderList = allCustomerOrders;
+  const suggestedPurchases = procurementNeeds.filter(item => Number(item.recommendedUnits) > 0);
+
+  app.innerHTML = `
+    <div class="eyebrow">Operator workspace · order-cycle planning</div>
+    <h1 class="page-title">Procurement Hub</h1>
+    <p class="subhead">Operational data and purchase recommendations from Firestore-backed services.</p>
+    
+    <div class="dashboard-grid">
+      ${[['Orders', String(orderList.length), 'loaded from Firestore'], ['Suggested SKUs', String(suggestedPurchases.length), 'with known stock and forecast'], ['Unknown stock', String(procurementNeeds.filter(item => item.status === 'stock_quantity_unavailable').length), 'numeric stock not recorded'], ['Deliveries', String(liveDeliveries.length), 'current records']].map(x => `
+        <div class="metric"><span>${x[0]}</span><strong>${x[1]}</strong><small>${x[2]}</small></div>
+      `).join('')}
+    </div>
+
+    <!-- INCOMING CUSTOMER ORDERS PIPELINE (OPERATIONS MANAGER ORDER MANAGEMENT) -->
+    <div class="section-bar">
+      <div>
+        <h2>Customer Subscription Orders</h2>
+        <span class="detail">Manage order validation, packing, and courier dispatch.</span>
+      </div>
+      <button class="outline" onclick="loadOrdersForOperations().then(() => renderProcurement())">⟳ Refresh Orders</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Order ID</th>
+            <th>Customer & Area</th>
+            <th>Rhythm</th>
+            <th>Total Amount</th>
+            <th>Items Summary</th>
+            <th>Status</th>
+            <th>Operations Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${orderList.map(o => {
+            const itemsSummary = (o.items && o.items.length) 
+              ? o.items.map(it => `${it.productName || it.product_name || it.name || 'Item'} × ${it.quantity}`).join(', ')
+              : 'Pantry items';
+
+            let actionHtml = '';
+            if (o.status === 'Received') {
+              actionHtml = `<button class="primary" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus('${o.id}','Confirmed')">Approve Order</button>`;
+            } else if (o.status === 'Confirmed') {
+              actionHtml = `<button class="outline" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus('${o.id}','Preparing')">Pack in Warehouse</button>`;
+            } else if (o.status === 'Preparing') {
+              actionHtml = `<button class="primary" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus('${o.id}','Dispatched')">Dispatch to Courier</button>`;
+            } else if (o.status === 'Dispatched') {
+              actionHtml = `<span class="tag ok" style="font-size:10px">Dispatched to Fleet</span>`;
+            } else if (o.status === 'Delivered') {
+              actionHtml = `<span class="tag ok" style="font-size:10px">Delivered</span>`;
+            } else {
+              actionHtml = `<span class="tag" style="font-size:10px">${escapeHtml(o.status)}</span>`;
+            }
+
+            const statusClass = (o.status === 'Delivered' || o.status === 'Dispatched') ? 'ok' : (o.status === 'Failed' ? 'warn' : '');
+
+            return `
+              <tr>
+                <td><strong>${escapeHtml(o.id)}</strong></td>
+                <td>${escapeHtml(o.customerName || o.customer_name || 'Subscriber')}<br><small class="detail">${escapeHtml(o.deliveryArea || o.delivery_area || 'Unknown area')}</small></td>
+                <td><span class="tag">${escapeHtml(o.schedule || 'Weekly')}</span></td>
+                <td><strong>${money(o.totalAmount ?? o.total_amount ?? 0)}</strong></td>
+                <td><small class="detail" style="display:inline-block;max-width:240px;line-height:1.3">${escapeHtml(itemsSummary)}</small></td>
+                <td><span class="tag ${statusClass}">${escapeHtml(o.status)}</span></td>
+                <td>${actionHtml}</td>
+              </tr>
+            `;
+          }).join('') || '<tr><td colspan="7">No orders are available.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- BULK BUYING LIST & AGGREGATE DEMAND -->
+    <div class="section-bar" style="margin-top:24px">
+      <div><h2>Procurement recommendations</h2><span class="detail">Deterministic demand forecast minus recorded numeric stock; review before purchasing.</span></div>
+      <span class="tag">Administrator approval required</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Product</th><th>Forecast (units/week)</th><th>Known stock</th><th>Suggested purchase</th><th>Status</th></tr></thead>
+        <tbody>
+          ${procurementNeeds.map(item => {
+            const product = products.find(row => row.id === item.productId);
+            return `<tr>
+              <td><strong>${escapeHtml(product ? product.name : item.productId)}</strong></td>
+              <td>${item.forecastUnits === null ? 'Insufficient history' : item.forecastUnits}</td>
+              <td>${item.stockUnits === null ? 'Unknown' : item.stockUnits}</td>
+              <td>${item.recommendedUnits === null ? 'Not calculated' : item.recommendedUnits}</td>
+              <td><span class="tag ${item.recommendedUnits > 0 ? 'warn' : 'ok'}">${escapeHtml(item.status.replaceAll('_', ' '))}</span></td>
+            </tr>`;
+          }).join('') || '<tr><td colspan="5">No forecast data is available.</td></tr>'}
+        </tbody>
+      </table>
+    </div>
+    <section class="panel" style="margin-top:20px">
+      <h2>Product catalogue management</h2>
+      <form class="form-row" onsubmit="createProduct(event)">
+        <input id="new-product-name" class="form-input" placeholder="Product name" required />
+        <input id="new-product-category" class="form-input" placeholder="Category" required />
+        <input id="new-product-detail" class="form-input" placeholder="Pack / detail" required />
+        <input id="new-product-price" class="form-input" type="number" min="0.01" step="0.01" placeholder="Price (Tk)" required />
+        <button class="primary" type="submit">Add product</button>
+      </form>
+      <div class="table-wrap" style="margin-top:12px">
+        <table>
+          <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Actions</th></tr></thead>
+          <tbody>${products.map(product => `<tr>
+            <td>${escapeHtml(product.name)}</td><td>${escapeHtml(product.category)}</td>
+            <td>${money(product.price)}</td><td>${escapeHtml(product.stock || 'Unknown')}</td>
+            <td><button class="outline" onclick="editProduct('${escapeHtml(product.id)}')">Edit</button>
+              <button class="outline" onclick="deleteProduct('${escapeHtml(product.id)}')">Mark unavailable</button></td>
+          </tr>`).join('') || '<tr><td colspan="5">No product records.</td></tr>'}</tbody>
+        </table>
+      </div>
+    </section>
+    <div class="layout" style="margin-top:20px">
+      <section class="panel">
+        <h2>Record stock receipt</h2>
+        <p class="detail">Record actual supplier intake. Accepted units update stock only when numeric stock is already tracked.</p>
+        <div class="form-group">
+          <label class="form-label" for="receipt-product">Product</label>
+          <select id="receipt-product" class="form-input">${products.map(product => `<option value="${escapeHtml(product.id)}">${escapeHtml(product.name)}</option>`).join('')}</select>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label" for="receipt-supplier">Supplier</label><input id="receipt-supplier" class="form-input" required /></div>
+          <div class="form-group"><label class="form-label" for="receipt-unit-cost">Unit cost (Tk)</label><input id="receipt-unit-cost" class="form-input" type="number" min="0" step="0.01" required /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label" for="receipt-received">Received units</label><input id="receipt-received" class="form-input" type="number" min="1" required /></div>
+          <div class="form-group"><label class="form-label" for="receipt-accepted">Accepted units</label><input id="receipt-accepted" class="form-input" type="number" min="0" required /></div>
+          <div class="form-group"><label class="form-label" for="receipt-rejected">Rejected units</label><input id="receipt-rejected" class="form-input" type="number" min="0" required /></div>
+        </div>
+        <div class="form-group"><label class="form-label" for="receipt-reason">Rejection reason</label><input id="receipt-reason" class="form-input" /></div>
+        <button class="primary" onclick="saveStockReceipt()">Save stock receipt</button>
+      </section>
+      <section class="panel">
+        <h2>Inventory risk check</h2>
+        <p class="detail">${inventorySummary?.spoilageDataAvailable ? `${inventorySummary.spoilageRisks.length} recorded expiry risks.` : 'No lot expiry data exists; spoilage cannot be estimated.'}</p>
+        <div class="review-block">${inventorySummary?.lowStock.length || 0} low-stock products identified from recorded stock fields.</div>
+        ${(inventorySummary?.spoilageRisks || []).map(item => `<div class="review-block"><strong>${escapeHtml(item.productId)}</strong> · ${item.daysUntilExpiry} days to expiry · ${item.risk} risk</div>`).join('')}
+        ${(stockReceipts.slice(0, 5)).map(receipt => `<div class="review-block">${escapeHtml(receipt.productName || '')} · ${escapeHtml(receipt.supplierName || '')} · accepted ${receipt.acceptedUnits || 0}</div>`).join('')}
+      </section>
+    </div>
+    <section class="panel" style="margin-top:20px">
+      <h2>Bangla / English business assistant</h2>
+      <p class="detail">Answers are derived from authorized Firestore records; unsupported facts are reported as unavailable.</p>
+      <form onsubmit="askBusinessAssistant(event)">
+        <div class="form-row">
+          <input id="business-question" class="form-input" maxlength="1000" placeholder="এই সপ্তাহে কত টাকার পণ্য বিক্রি হয়েছে?" required />
+          <button class="primary" type="submit">Ask</button>
+        </div>
+      </form>
+      ${assistantReply ? `<div class="callout">${escapeHtml(assistantReply.answer)}</div>` : ''}
+    </section>
+  `;
+}
+
+function renderDeliveries() {
+  const stops = liveDeliveries;
+
+  const routeA = stops.filter(s => (s.clusterRoute || s.cluster_route) === 'Route A');
+  const routeB = stops.filter(s => (s.clusterRoute || s.cluster_route) === 'Route B');
+
+  const renderStopRow = (r) => {
+    let actionsHtml = '';
+    if (r.status === 'Delivered') {
+      actionsHtml = `<span class="tag ok" style="font-size:11px;padding:3px 8px;font-weight:700">✓ Delivered</span>`;
+    } else if (r.status === 'Failed') {
+      actionsHtml = `<span class="tag warn" style="font-size:11px;padding:3px 8px;font-weight:700">⚠ Failed</span>`;
+    } else if (currentUser.role === 'delivery' && r.status === 'Dispatched') {
+      actionsHtml = `
+        <div style="display:flex;gap:4px">
+          <button class="primary" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop('${r.id}','Delivered')">Mark Delivered</button>
+          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop('${r.id}','Failed')">Mark Failed</button>
+        </div>
+      `;
+    } else {
+      actionsHtml = `<span class="tag">${r.status === 'Queued' ? 'Awaiting dispatch' : 'View only'}</span>`;
+    }
+
+    return `
+      <div class="delivery-stop">
+        <strong>${escapeHtml(r.id)}</strong>
+        <span class="stop-address">${escapeHtml(r.address)}<br><small class="detail">${escapeHtml(r.itemsSummary || r.items_summary || '')}</small></span>
+        <span class="tag ${r.status === 'Failed' ? 'warn' : r.status === 'Delivered' ? 'ok' : ''}">${escapeHtml(r.status)}</span>
+        <div>${actionsHtml}</div>
+      </div>
+    `;
+  };
+
+  app.innerHTML = `
+    <div class="eyebrow">Delivery staff · dispatched courier stops</div>
+    <h1 class="page-title">My deliveries</h1>
+    <p class="subhead">Stops are loaded from Firestore. Delivery grouping is by area only; route order is not optimized.</p>
+    ${currentUser.role === 'operations' ? `<button class="outline" onclick="loadDeliveryGroups()">Group stops by area</button>` : ''}
+    ${deliveryGroups ? `<div class="callout">${escapeHtml(deliveryGroups.limitation)} ${deliveryGroups.groups.map(group => `${escapeHtml(group.area)} (${group.deliveryIds.length})`).join(', ')}</div>` : ''}
+    <div class="panel" style="margin-top:22px">
+      <div class="section-bar" style="margin-top:0">
+        <div><h2>Mirpur 10</h2><span class="detail">${routeA.length} assigned stops</span></div>
+        <span class="tag">Route A</span>
+      </div>
+      ${routeA.map(renderStopRow).join('') || '<p class="detail">No Route A deliveries.</p>'}
+
+      <div class="section-bar" style="margin-top:20px">
+        <div><h2>Mirpur 11</h2><span class="detail">${routeB.length} assigned stops</span></div>
+        <span class="tag">Route B</span>
+      </div>
+      ${routeB.map(renderStopRow).join('') || '<p class="detail">No Route B deliveries.</p>'}
+
+      <div class="callout" style="margin-top:16px">Only authenticated delivery staff can update dispatched stops.</div>
+    </div>
+  `;
+}
+
+function renderSales() {
+  const rows = salesReport?.rows || [];
+  const maxUnits = Math.max(1, ...rows.map(item => item.units));
+  app.innerHTML = `
+    <div class="eyebrow">Operator reports · delivered orders only</div>
+    <h1 class="page-title">Sales analysis</h1>
+    <p class="subhead">Last ${salesReport?.rangeDays || 28} days · figures are calculated from delivered Firestore orders.</p>
+    <div class="section-bar">
+      <div><h2>Products sold, highest first</h2><span class="detail">Cancelled and failed quantities excluded.</span></div>
+      <button class="outline" onclick="exportSalesCSV()" ${salesReport ? '' : 'disabled'}>Export CSV</button>
+    </div>
+    <div class="layout">
+      <section class="panel">
+        <div class="bar-list">
+          ${rows.map(({ name, units }) => `
+            <div class="bar-row">
+              <strong>${escapeHtml(name)}</strong>
+              <div class="bar-track"><div class="bar-fill" style="width:${Math.max(5, units / maxUnits * 100)}%"></div></div>
+              <b>${units}</b>
+            </div>
+          `).join('') || '<p class="detail">No delivered order sales are available for this period.</p>'}
+        </div>
+      </section>
+      <aside class="panel">
+        <h2>Delivered revenue</h2>
+        <div class="metric" style="margin:16px 0"><span>Last ${salesReport?.rangeDays || 28} days</span><strong>${money(salesReport?.totalRevenue || 0)}</strong><small>from delivered orders</small></div>
+        <h2 style="margin-top:22px">No recorded sales</h2>
+        <div class="detail">${salesReport?.zeroSales.map(item => escapeHtml(item.name)).join(', ') || 'No active zero-sales products.'}</div>
+        <p class="footnote">The report evaluates at most 1,000 recent orders; use Firestore exports for larger reporting periods.</p>
+      </aside>
+    </div>
+  `;
+}
+
+function exportSalesCSV() {
+  if (!salesReport) return;
+  const rows = [['Product', 'Units sold'], ...salesReport.rows.map(item => [item.name, item.units])];
+  const csv = rows.map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'agribasket-sales.csv';
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+// ----------------------------------------------------------------------------
+// 10. INITIALIZATION
+// ----------------------------------------------------------------------------
+document.addEventListener('DOMContentLoaded', async () => {
+  loadProductsFromMySQL();
+  loadDeliveriesFromMySQL();
+  loadOrdersForOperations();
+
+  const savedId = localStorage.getItem('agribasket_user_id');
+  if (savedId) {
+    const user = await fetchSubscriberProfile(savedId);
+    if (user) {
+      if (user.role === 'customer' || !user.role) {
+        await loadUserOrdersFromMySQL();
+      }
+      if (user.role === 'operations') {
+        showPage('procurement');
+      } else if (user.role === 'delivery') {
+        showPage('deliveries');
+      } else {
+        showPage('catalogue');
+      }
+      return;
+    }
+  }
+
+  // If not signed in: Lock out catalogue/basket and show Sign In portal
+  currentUser = null;
+  isLoggedIn = false;
+  basket = {};
+  role = 'guest';
+  authMode = 'login';
+  updateHeaderDOM();
+  paintNav();
+  showPage('account');
+});

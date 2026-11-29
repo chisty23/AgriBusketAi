@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.firebase/
+firebase-debug.log
+firestore-debug.log
+service-account*.json
+node_modules/
+npm-debug.log*
+*.zip
+database.sql

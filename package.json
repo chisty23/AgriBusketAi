@@ -1,0 +1,31 @@
+{
+  "name": "agribasket-profile-system",
+  "version": "1.0.0",
+  "description": "AgriBasket grocery platform with Express, Firebase, and data-grounded AI services",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "seed": "node --env-file-if-exists=.env scripts/seed-firestore.js",
+    "set-role": "node --env-file-if-exists=.env scripts/set-role.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.9"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "firebase-admin": "^14.5.1"
+  },
+  "keywords": [
+    "agribasket",
+    "express",
+    "firebase",
+    "firestore",
+    "rest-api",
+    "dom-manipulation",
+    "vanilla-js"
+  ],
+  "author": "Tanvir",
+  "license": "ISC"
+}

@@ -1,0 +1,43 @@
+function recommendProcurement(forecasts, products, constraints) {
+  const options = constraints || {};
+  const productById = new Map(products.map(product => [product.id, product]));
+  return forecasts.map(forecast => {
+    const product = productById.get(forecast.productId);
+    const stock = product && Number.isFinite(product.stockQuantity)
+      ? product.stockQuantity
+      : null;
+    const productConstraints = product && product.procurementConstraints || {};
+    const safetyStock = Number(productConstraints.safetyStock ?? options.safetyStock ?? 0);
+    const packSize = Number(productConstraints.packSize ?? options.packSize ?? 1);
+    const minimumOrder = Number(productConstraints.minimumOrder ?? options.minimumOrder ?? 0);
+    const maximumOrder = Number(productConstraints.maximumOrder ?? options.maximumOrder ?? Number.MAX_SAFE_INTEGER);
+
+    if (![safetyStock, packSize, minimumOrder, maximumOrder].every(Number.isFinite)
+        || safetyStock < 0 || packSize < 1 || minimumOrder < 0 || maximumOrder < minimumOrder) {
+      throw new TypeError(`Invalid procurement constraints for product "${forecast.productId}".`);
+    }
+
+    if (forecast.status !== 'forecast' || stock === null) {
+      return {
+        productId: forecast.productId,
+        forecastUnits: forecast.forecastUnits,
+        stockUnits: stock,
+        recommendedUnits: null,
+        status: stock === null ? 'stock_quantity_unavailable' : 'insufficient_history'
+      };
+    }
+
+    const need = Math.max(0, forecast.forecastUnits + safetyStock - stock);
+    const packed = need === 0 ? 0 : Math.ceil(need / packSize) * packSize;
+    const recommendedUnits = need === 0 ? 0 : Math.min(maximumOrder, Math.max(minimumOrder, packed));
+    return {
+      productId: forecast.productId,
+      forecastUnits: forecast.forecastUnits,
+      stockUnits: stock,
+      recommendedUnits,
+      status: 'requires_administrator_approval'
+    };
+  });
+}
+
+module.exports = { recommendProcurement };

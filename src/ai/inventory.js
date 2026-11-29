@@ -1,0 +1,31 @@
+function analyzeInventory(products, stockLots, options) {
+  const now = options && options.now ? new Date(options.now) : new Date();
+  const lowStock = products
+    .filter(product => product.stock === 'Low stock'
+      || (Number.isFinite(product.stockQuantity)
+        && Number.isFinite(product.reorderPoint)
+        && product.stockQuantity <= product.reorderPoint))
+    .map(product => ({ productId: product.id, stock: product.stockQuantity ?? null }));
+
+  const spoilageRisks = (stockLots || []).flatMap(lot => {
+    const expiry = lot.expiryDate && new Date(lot.expiryDate);
+    if (!expiry || Number.isNaN(expiry.getTime())) return [];
+    const daysUntilExpiry = Math.ceil((expiry.getTime() - now.getTime()) / 86400000);
+    if (daysUntilExpiry < 0 || daysUntilExpiry > 14) return [];
+    return [{
+      productId: lot.productId,
+      lotId: lot.id,
+      daysUntilExpiry,
+      quantity: Number.isFinite(lot.quantity) ? lot.quantity : null,
+      risk: daysUntilExpiry <= 3 ? 'high' : daysUntilExpiry <= 7 ? 'medium' : 'low'
+    }];
+  });
+
+  return {
+    lowStock,
+    spoilageRisks,
+    spoilageDataAvailable: (stockLots || []).some(lot => lot.expiryDate)
+  };
+}
+
+module.exports = { analyzeInventory };

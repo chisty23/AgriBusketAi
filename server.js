@@ -1,0 +1,783 @@
+const express = require('express');
+const cors = require('cors');
+const path = require('path');
+const { createHash } = require('crypto');
+const { auth, db, projectId } = require('./src/firebase');
+const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, listOrdersSince } = require('./src/repositories/firestore');
+const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
+const { restockedProduct } = require('./src/services/orderInventory');
+const {
+  aggregateOrderItems,
+  calculateOrderItems,
+  calculateOrderTotals,
+  validOrderItems
+} = require('./src/services/orders');
+const { forecastDemand } = require('./src/ai/forecasting');
+const { recommendProcurement } = require('./src/ai/procurement');
+const { analyzeInventory } = require('./src/ai/inventory');
+const { recommendBasket } = require('./src/ai/recommendations');
+const { groupDeliveriesByArea } = require('./src/ai/delivery');
+const { classifyBusinessQuestion } = require('./src/ai/openrouter');
+
+const app = express();
+const port = Number(process.env.PORT) || 3000;
+const allowedOrigins = new Set((process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000')
+  .split(',').map(origin => origin.trim()).filter(Boolean));
+const statusTransitions = {
+  Received: new Set(['Confirmed', 'Cancelled']),
+  Confirmed: new Set(['Preparing', 'Cancelled']),
+  Preparing: new Set(['Dispatched', 'Cancelled']),
+  Dispatched: new Set(['Delivered', 'Failed']),
+  Delivered: new Set(),
+  Failed: new Set(),
+  Cancelled: new Set()
+};
+const assistantRateLimit = new Map();
+
+app.set('trust proxy', 1);
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+    return callback(new Error('Origin is not allowed by CORS.'));
+  }
+}));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+function clean(value) {
+  if (value instanceof Timestamp || (value && typeof value.toDate === 'function')) {
+    return value.toDate().toISOString();
+  }
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map(clean);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clean(item)]));
+  }
+  return value;
+}
+
+function fail(res, status, message) {
+  return res.status(status).json({ success: false, message });
+}
+
+function asyncRoute(handler) {
+  return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+}
+
+function validEmail(value) {
+  return typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+function requireAuth(req, res, next) {
+  const header = req.get('authorization') || '';
+  const match = header.match(/^Bearer ([^\s]+)$/);
+  if (!match) return fail(res, 401, 'Authentication is required.');
+
+  auth.verifyIdToken(match[1]).then(decoded => {
+    req.auth = decoded;
+    req.role = ['operations', 'delivery'].includes(decoded.role) ? decoded.role : 'customer';
+    next();
+  }).catch(() => fail(res, 401, 'Authentication token is invalid or expired.'));
+}
+
+function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!req.auth) return fail(res, 401, 'Authentication is required.');
+    if (!roles.includes(req.role)) return fail(res, 403, 'You are not allowed to perform this action.');
+    next();
+  };
+}
+
+async function getUserProfile(uid) {
+  const snapshot = await db.collection(collections.users).doc(uid).get();
+  return snapshot.exists ? { id: uid, ...snapshot.data() } : null;
+}
+
+async function getProducts() {
+  return listDocuments(collections.products, ref => ref.orderBy('name').limit(500));
+}
+
+function validProduct(input) {
+  return input && typeof input === 'object'
+    && typeof input.name === 'string' && input.name.trim().length > 0
+    && typeof input.category === 'string' && input.category.trim().length > 0
+    && typeof input.detail === 'string'
+    && Number.isFinite(Number(input.price)) && Number(input.price) > 0;
+}
+
+function safeUser(uid, profile) {
+  if (!profile) return null;
+  const { password, ...user } = profile;
+  return { ...clean(user), id: uid };
+}
+
+function requireAssistantLimit(req, res, next) {
+  const now = Date.now();
+  const key = req.ip || 'unknown';
+  const bucket = assistantRateLimit.get(key);
+  if (!bucket || now - bucket.start >= 60000) {
+    assistantRateLimit.set(key, { start: now, count: 1 });
+    if (assistantRateLimit.size > 10000) {
+      for (const [ip, entry] of assistantRateLimit) {
+        if (now - entry.start >= 60000) assistantRateLimit.delete(ip);
+      }
+    }
+    return next();
+  }
+  if (bucket.count >= 20) return fail(res, 429, 'AI assistant request limit reached. Try again in one minute.');
+  bucket.count += 1;
+  next();
+}
+
+function periodSales(orders, days) {
+  const start = Date.now() - days * 86400000;
+  const delivered = orders.filter(order => order.status === 'Delivered'
+    && order.createdAt && new Date(order.createdAt).getTime() >= start);
+  return {
+    days,
+    orders: delivered.length,
+    revenue: delivered.reduce((sum, order) => sum + Number(order.totalAmount || 0), 0)
+  };
+}
+
+function fulfilledProductUnits(orders) {
+  const quantities = new Map();
+  for (const order of orders) {
+    if (order.status !== 'Delivered') continue;
+    for (const item of order.items || []) {
+      const id = item.productId || item.product_id;
+      if (id) quantities.set(id, (quantities.get(id) || 0) + Number(item.quantity || 0));
+    }
+  }
+  return [...quantities.entries()]
+    .map(([productId, units]) => ({ productId, units }))
+    .sort((a, b) => b.units - a.units);
+}
+
+async function buildForecast(weeks) {
+  const products = await getProducts();
+  const orders = await listOrdersSince(new Date(Date.now() - weeks * 7 * 86400000));
+  return forecastDemand(orders, products.map(product => product.id), { weeks });
+}
+
+async function inventoryReport() {
+  const [products, lots] = await Promise.all([
+    getProducts(),
+    listDocuments('stockLots', ref => ref.limit(1000))
+  ]);
+  return analyzeInventory(products, lots);
+}
+
+async function assistantFacts(intent) {
+  if (intent === 'sales_summary') {
+    const orders = await listOrdersSince(new Date(Date.now() - 7 * 86400000));
+    return { intent, data: periodSales(orders, 7) };
+  }
+  if (intent === 'top_products') {
+    const orders = await listOrdersSince(new Date(Date.now() - 28 * 86400000));
+    return { intent, data: fulfilledProductUnits(orders).slice(0, 10) };
+  }
+  if (intent === 'demand_forecast' || intent === 'procurement') {
+    const [forecasts, products] = await Promise.all([buildForecast(4), getProducts()]);
+    return {
+      intent,
+      data: intent === 'procurement'
+        ? recommendProcurement(forecasts, products)
+        : forecasts
+    };
+  }
+  if (intent === 'inventory_risks') return { intent, data: await inventoryReport() };
+  if (intent === 'delivery_groups') {
+    const deliveries = await listDocuments(collections.deliveries, ref => ref.limit(1000));
+    return { intent, data: groupDeliveriesByArea(deliveries) };
+  }
+  return { intent: 'unknown', data: null };
+}
+
+function assistantAnswer(intent, data, bangla) {
+  if (intent === 'sales_summary') {
+    if (!data.orders) return bangla ? 'গত ৭ দিনে সম্পন্ন বিক্রির কোনো অর্ডার পাওয়া যায়নি।' : 'No completed sales orders were found in the last 7 days.';
+    return bangla
+      ? `গত ৭ দিনে ${data.orders}টি অর্ডার সম্পন্ন হয়েছে; মোট বিক্রি ৳${data.revenue.toLocaleString('en-BD')}।`
+      : `${data.orders} orders were delivered in the last 7 days, totaling Tk ${data.revenue.toLocaleString('en-BD')}.`;
+  }
+  if (intent === 'top_products') {
+    if (!data.length) return bangla ? 'সম্পন্ন অর্ডারে পণ্যের বিক্রির তথ্য পাওয়া যায়নি।' : 'No fulfilled product sales are available for this period.';
+    const top = data.slice(0, 3).map(item => `${item.productId}: ${item.units}`);
+    return bangla ? `সম্পন্ন অর্ডারে শীর্ষ পণ্য (ইউনিট): ${top.join(', ')}।` : `Top products in fulfilled orders (units): ${top.join(', ')}.`;
+  }
+  if (intent === 'demand_forecast') {
+    const available = data.filter(item => item.status === 'forecast');
+    if (!available.length) return bangla ? 'পূর্বাভাসের জন্য পর্যাপ্ত অর্ডার ইতিহাস নেই।' : 'There is not enough order history to produce a demand forecast.';
+    return bangla
+      ? `৪ সপ্তাহের ইতিহাসের ভিত্তিতে সাপ্তাহিক ইউনিট পূর্বাভাস: ${available.map(item => `${item.productId} ${item.forecastUnits}`).join(', ')}।`
+      : `Forecast units per week from the available 4-week order history: ${available.map(item => `${item.productId} ${item.forecastUnits}`).join(', ')}.`;
+  }
+  if (intent === 'procurement') {
+    const known = data.filter(item => item.recommendedUnits !== null);
+    if (!known.length) return bangla ? 'চাহিদার ইতিহাস বা নির্ভরযোগ্য মজুতের পরিমাণ অনুপস্থিত; কেনার পরিমাণ গণনা করা যায়নি।' : 'Purchase quantities cannot be calculated: demand history or numeric stock levels are unavailable.';
+    return bangla
+      ? `প্রশাসকের অনুমোদন প্রয়োজন—প্রস্তাবিত ক্রয়: ${known.map(item => `${item.productId} ${item.recommendedUnits}`).join(', ')} ইউনিট।`
+      : `Administrator approval required. Suggested purchase quantities: ${known.map(item => `${item.productId} ${item.recommendedUnits}`).join(', ')} units.`;
+  }
+  if (intent === 'inventory_risks') {
+    const risks = data.spoilageRisks;
+    if (!data.spoilageDataAvailable) return bangla ? 'মজুতের মেয়াদ/ব্যাচের তথ্য নেই; পচনঝুঁকি নির্ধারণ করা সম্ভব নয়।' : 'Expiry or lot data is unavailable, so spoilage risk cannot be estimated.';
+    if (!risks.length) return bangla ? 'রেকর্ড করা মেয়াদ অনুযায়ী ১৪ দিনের মধ্যে ঝুঁকিপূর্ণ কোনো ব্যাচ নেই।' : 'No recorded stock lots expire within the next 14 days.';
+    return bangla
+      ? `মেয়াদের ভিত্তিতে ঝুঁকিপূর্ণ ব্যাচ: ${risks.map(item => `${item.productId} (${item.daysUntilExpiry} দিন)`).join(', ')}।`
+      : `Lots with recorded expiry risk: ${risks.map(item => `${item.productId} (${item.daysUntilExpiry} days)`).join(', ')}.`;
+  }
+  if (intent === 'delivery_groups') {
+    return data.length
+      ? `${bangla ? 'এলাকাভিত্তিক ডেলিভারি গ্রুপ' : 'Delivery groups by area'}: ${data.map(group => `${group.area} (${group.deliveryIds.length})`).join(', ')}. ${bangla ? 'ঠিকানা/দূরত্বের তথ্য ছাড়া রুটের ক্রম নির্ধারণ করা হয়নি।' : 'Route order is not optimized because coordinates and road distances are unavailable.'}`
+      : bangla ? 'ডেলিভারির তথ্য পাওয়া যায়নি।' : 'No delivery records are available.';
+  }
+  return bangla
+    ? 'আমি বিক্রি, পণ্যের চাহিদা, ক্রয়, মজুতঝুঁকি বা ডেলিভারি সম্পর্কে প্রশ্নের উত্তর দিতে পারি।'
+    : 'Ask about sales, product demand, procurement, inventory risk, or delivery groups.';
+}
+
+app.get('/api/health', asyncRoute(async (req, res) => {
+  try {
+    await db.collection(collections.products).limit(1).get();
+    return res.json({ success: true, service: 'agribasket-api', database: 'firestore', projectId });
+  } catch (error) {
+    console.error('Firestore health check failed:', error.code || error.name);
+    return fail(res, 503, 'Firestore is unavailable.');
+  }
+}));
+
+app.post('/api/login', asyncRoute(async (req, res) => {
+  const { email, password } = req.body || {};
+  if (!validEmail(email) || typeof password !== 'string' || password.length === 0) {
+    return fail(res, 400, 'A valid email and password are required.');
+  }
+  const identity = await signIn(email.trim(), password);
+  const profile = await getUserProfile(identity.localId);
+  if (!profile) return fail(res, 403, 'Account profile is not configured. Contact an administrator.');
+  return res.json({
+    success: true,
+    user: safeUser(identity.localId, profile),
+    idToken: identity.idToken,
+    refreshToken: identity.refreshToken
+  });
+}));
+
+app.post('/api/auth/refresh', asyncRoute(async (req, res) => {
+  const token = req.body && req.body.refreshToken;
+  if (typeof token !== 'string' || !token) return fail(res, 400, 'A Firebase refresh token is required.');
+  const identity = await refresh(token);
+  return res.json({ success: true, idToken: identity.idToken, refreshToken: identity.refreshToken, uid: identity.uid });
+}));
+
+app.post('/api/profile', asyncRoute(async (req, res) => {
+  const input = req.body || {};
+  if (!validEmail(input.email) || typeof input.password !== 'string' || input.password.length < 8
+      || typeof input.full_name !== 'string' || !input.full_name.trim()
+      || typeof input.phone !== 'string' || !input.phone.trim()
+      || typeof input.delivery_address !== 'string' || !input.delivery_address.trim()) {
+    return fail(res, 400, 'Name, valid email, phone, delivery address, and a password of at least 8 characters are required.');
+  }
+
+  const identity = await signUp(input.email.trim(), input.password);
+  const uid = identity.localId;
+  const createdAt = new Date();
+  const profileRef = db.collection(collections.users).doc(uid);
+  const profile = {
+    full_name: input.full_name.trim(),
+    email: input.email.trim(),
+    phone: input.phone.trim(),
+    subscription_plan: typeof input.subscription_plan === 'string' ? input.subscription_plan : 'Family Essentials Pantry Box',
+    delivery_schedule: typeof input.delivery_schedule === 'string' ? input.delivery_schedule : 'Weekly',
+    delivery_address: input.delivery_address.trim(),
+    delivery_area: typeof input.delivery_area === 'string' ? input.delivery_area : 'Mirpur 10',
+    next_delivery_date: 'Not scheduled',
+    order_cutoff: 'Not configured',
+    role: 'customer',
+    status: 'Active',
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp()
+  };
+  let profileCreated = false;
+  try {
+    await profileRef.create(profile);
+    profileCreated = true;
+    await auth.setCustomUserClaims(uid, { role: 'customer' });
+  } catch (error) {
+    if (profileCreated) {
+      await profileRef.delete().catch(cleanupError => {
+        console.error('New Firestore profile cleanup failed:', cleanupError.code || cleanupError.name);
+      });
+    }
+    await auth.deleteUser(uid).catch(cleanupError => {
+      console.error('New Firebase Auth account cleanup failed:', cleanupError.code || cleanupError.name);
+    });
+    throw error;
+  }
+  return res.status(201).json({
+    success: true,
+    user: safeUser(uid, {
+      ...profile,
+      createdAt: createdAt.toISOString(),
+      updatedAt: createdAt.toISOString()
+    }),
+    idToken: identity.idToken,
+    refreshToken: identity.refreshToken
+  });
+}));
+
+app.get('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
+  if (req.params.id !== req.auth.uid && req.role !== 'operations') {
+    return fail(res, 403, 'You may only view your own profile.');
+  }
+  const profile = await getUserProfile(req.params.id);
+  if (!profile) return fail(res, 404, 'Profile not found.');
+  return res.json({ success: true, data: safeUser(req.params.id, profile) });
+}));
+
+app.put('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
+  if (req.params.id !== req.auth.uid) return fail(res, 403, 'You may only update your own profile.');
+  const profileRef = db.collection(collections.users).doc(req.auth.uid);
+  const existing = await profileRef.get();
+  if (!existing.exists) return fail(res, 404, 'Profile not found.');
+  const input = req.body || {};
+  const update = {};
+  for (const field of ['full_name', 'phone', 'subscription_plan', 'delivery_schedule', 'delivery_address', 'delivery_area', 'next_delivery_date']) {
+    if (input[field] !== undefined) {
+      if (typeof input[field] !== 'string' || !input[field].trim()) return fail(res, 400, `${field} must be a non-empty string.`);
+      update[field] = input[field].trim();
+    }
+  }
+  if (input.email !== undefined) {
+    if (!validEmail(input.email)) return fail(res, 400, 'A valid email address is required.');
+    await auth.updateUser(req.auth.uid, { email: input.email.trim() });
+    update.email = input.email.trim();
+  }
+  if (input.password !== undefined) {
+    if (typeof input.password !== 'string' || input.password.length < 8) return fail(res, 400, 'Password must be at least 8 characters long.');
+    await auth.updateUser(req.auth.uid, { password: input.password });
+  }
+  update.updatedAt = FieldValue.serverTimestamp();
+  await profileRef.update(update);
+  const updated = await getUserProfile(req.auth.uid);
+  return res.json({ success: true, user: safeUser(req.auth.uid, updated) });
+}));
+
+app.delete('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
+  if (req.params.id !== req.auth.uid) return fail(res, 403, 'You may only delete your own account.');
+  await auth.deleteUser(req.auth.uid);
+  await db.collection(collections.users).doc(req.auth.uid).delete();
+  return res.json({ success: true });
+}));
+
+app.get('/api/products', asyncRoute(async (req, res) => {
+  return res.json({ success: true, data: clean(await getProducts()) });
+}));
+
+app.post('/api/products', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  if (!validProduct(req.body)) return fail(res, 400, 'Product name, category, detail, and a positive price are required.');
+  const data = {
+    name: req.body.name.trim(),
+    category: req.body.category.trim(),
+    detail: req.body.detail.trim(),
+    price: Number(req.body.price),
+    stock: 'In stock',
+    emoji: typeof req.body.emoji === 'string' ? req.body.emoji : '🧺',
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp()
+  };
+  const productRef = db.collection(collections.products).doc();
+  await productRef.create(data);
+  return res.status(201).json({ success: true, data: { id: productRef.id, ...data } });
+}));
+
+app.put('/api/products/:id', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const update = {};
+  for (const field of ['name', 'category', 'detail', 'emoji', 'stock']) {
+    if (req.body[field] !== undefined) {
+      if (typeof req.body[field] !== 'string' || (field !== 'detail' && !req.body[field].trim())) {
+        return fail(res, 400, `${field} must be a non-empty string.`);
+      }
+      update[field] = req.body[field].trim();
+    }
+  }
+  if (req.body.stock !== undefined && !['In stock', 'Low stock', 'Unavailable'].includes(update.stock)) {
+    return fail(res, 400, 'Stock must be In stock, Low stock, or Unavailable.');
+  }
+  if (req.body.price !== undefined) {
+    if (!Number.isFinite(Number(req.body.price)) || Number(req.body.price) <= 0) {
+      return fail(res, 400, 'Price must be a positive number.');
+    }
+    update.price = Number(req.body.price);
+  }
+  if (req.body.stockQuantity !== undefined) {
+    if (!Number.isInteger(Number(req.body.stockQuantity)) || Number(req.body.stockQuantity) < 0) {
+      return fail(res, 400, 'Stock quantity must be a non-negative integer.');
+    }
+    update.stockQuantity = Number(req.body.stockQuantity);
+  }
+  if (!Object.keys(update).length) return fail(res, 400, 'No valid product fields were supplied.');
+  update.updatedAt = FieldValue.serverTimestamp();
+  const ref = db.collection(collections.products).doc(req.params.id);
+  const snapshot = await ref.get();
+  if (!snapshot.exists) return fail(res, 404, 'Product not found.');
+  if (update.stockQuantity !== undefined) {
+    if (update.stockQuantity === 0) update.stock = 'Unavailable';
+    else if (snapshot.data().stock === 'Unavailable') update.stock = 'In stock';
+  }
+  await ref.update(update);
+  return res.json({ success: true, data: clean({ id: ref.id, ...snapshot.data(), ...update }) });
+}));
+
+app.delete('/api/products/:id', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const ref = db.collection(collections.products).doc(req.params.id);
+  const snapshot = await ref.get();
+  if (!snapshot.exists) return fail(res, 404, 'Product not found.');
+  await ref.update({ stock: 'Unavailable', active: false, updatedAt: FieldValue.serverTimestamp() });
+  return res.json({ success: true });
+}));
+
+app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
+  const profile = await getUserProfile(req.auth.uid);
+  if (!profile) return fail(res, 403, 'Account profile is not configured.');
+  const { items, schedule = 'Weekly', idempotencyKey } = req.body || {};
+  if (!validOrderItems(items)) return fail(res, 400, 'Order must contain 1–50 valid items with quantities from 1 to 100.');
+  if (typeof idempotencyKey !== 'string' || !/^[a-f0-9-]{36}$/i.test(idempotencyKey)) {
+    return fail(res, 400, 'A valid order idempotency key is required.');
+  }
+  if (!['One-time', 'Weekly', 'Bi-weekly', 'Monthly'].includes(schedule)) return fail(res, 400, 'Unsupported delivery schedule.');
+
+  let quantities;
+  try {
+    quantities = aggregateOrderItems(items);
+  } catch (error) {
+    return fail(res, 400, error.message);
+  }
+  const productRefs = [...quantities.keys()].map(id => db.collection(collections.products).doc(id));
+  const orderId = createHash('sha256').update(`${req.auth.uid}:${idempotencyKey}`).digest('hex');
+  const orderRef = db.collection(collections.orders).doc(orderId);
+  const deliveryRef = db.collection(collections.deliveries).doc(orderRef.id);
+  const order = await db.runTransaction(async transaction => {
+    const existingOrder = await transaction.get(orderRef);
+    if (existingOrder.exists) return existingOrder.data();
+    const snapshots = await transaction.getAll(...productRefs);
+    const productsById = new Map(snapshots.map(snapshot => [snapshot.id, snapshot.exists ? snapshot.data() : null]));
+    const orderItems = calculateOrderItems(quantities, productsById);
+    const { subtotal, deliveryFee, totalAmount } = calculateOrderTotals(orderItems);
+    const data = {
+      id: orderRef.id,
+      userId: req.auth.uid,
+      customerName: profile.full_name,
+      deliveryAddress: profile.delivery_address,
+      deliveryArea: profile.delivery_area || 'Mirpur 10',
+      schedule,
+      subtotal,
+      deliveryFee,
+      totalAmount,
+      status: 'Received',
+      cycleStatus: 'Active',
+      items: orderItems,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now()
+    };
+    transaction.create(orderRef, data);
+    const route = data.deliveryArea.includes('11') ? 'Route B' : 'Route A';
+    transaction.create(deliveryRef, {
+      id: deliveryRef.id,
+      orderId: orderRef.id,
+      customerId: req.auth.uid,
+      clusterRoute: route,
+      clusterArea: data.deliveryArea,
+      address: data.deliveryAddress,
+      itemsSummary: `${orderItems.reduce((sum, item) => sum + item.quantity, 0)} items`,
+      status: 'Queued',
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now()
+    });
+    for (const ref of productRefs) {
+      const product = productsById.get(ref.id);
+      if (Number.isFinite(product.stockQuantity)) {
+        const stockQuantity = product.stockQuantity - quantities.get(ref.id);
+        transaction.update(ref, {
+          stockQuantity,
+          ...(stockQuantity === 0 ? { stock: 'Unavailable' } : {}),
+          updatedAt: Timestamp.now()
+        });
+      }
+    }
+    return data;
+  });
+  return res.status(201).json({ success: true, order: clean(order) });
+}));
+
+app.get('/api/orders', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const orders = await listDocuments(collections.orders, ref => ref.orderBy('createdAt', 'desc').limit(1000));
+  return res.json({ success: true, data: clean(orders) });
+}));
+
+app.get('/api/orders/user/:userId', requireAuth, asyncRoute(async (req, res) => {
+  if (req.params.userId !== req.auth.uid && req.role !== 'operations') {
+    return fail(res, 403, 'You may only view your own orders.');
+  }
+  const orders = await listOrdersForUser(req.params.userId);
+  return res.json({ success: true, data: clean(orders) });
+}));
+
+app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const { status } = req.body || {};
+  const orderRef = db.collection(collections.orders).doc(req.params.id);
+  let notFound = false;
+  let invalidTransition = false;
+  await db.runTransaction(async transaction => {
+    notFound = false;
+    invalidTransition = false;
+    const orderSnapshot = await transaction.get(orderRef);
+    if (!orderSnapshot.exists) {
+      notFound = true;
+      return;
+    }
+    const previous = orderSnapshot.data().status;
+    if (!statusTransitions[previous] || !statusTransitions[previous].has(status)) {
+      invalidTransition = true;
+      return;
+    }
+    let deliverySnapshot = null;
+    if (status === 'Dispatched' || status === 'Cancelled') {
+      deliverySnapshot = await transaction.get(db.collection(collections.deliveries).doc(req.params.id));
+    }
+    let stockSnapshots = [];
+    if (status === 'Cancelled') {
+      const items = orderSnapshot.data().items || [];
+      const productRefs = [...new Set(items.map(item => item.productId).filter(Boolean))]
+        .map(id => db.collection(collections.products).doc(id));
+      stockSnapshots = productRefs.length ? await transaction.getAll(...productRefs) : [];
+      const quantities = new Map();
+      for (const item of items) {
+        if (item.productId) quantities.set(item.productId, (quantities.get(item.productId) || 0) + Number(item.quantity || 0));
+      }
+      for (const productSnapshot of stockSnapshots) {
+        if (!productSnapshot.exists) continue;
+        const update = restockedProduct(productSnapshot.data(), quantities.get(productSnapshot.id) || 0);
+        if (update) transaction.update(productSnapshot.ref, { ...update, updatedAt: FieldValue.serverTimestamp() });
+      }
+    }
+    transaction.update(orderRef, { status, updatedAt: FieldValue.serverTimestamp() });
+    if (deliverySnapshot && deliverySnapshot.exists) {
+      transaction.update(deliverySnapshot.ref, {
+        status: status === 'Dispatched' ? 'Dispatched' : 'Cancelled',
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    }
+  });
+  if (notFound) return fail(res, 404, 'Order not found.');
+  if (invalidTransition) return fail(res, 409, 'Order status transition is not allowed.');
+  return res.json({ success: true, status });
+}));
+
+app.put('/api/orders/:id/cycle', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
+  const { status } = req.body || {};
+  if (!['Active', 'Paused', 'Skipped'].includes(status)) return fail(res, 400, 'Cycle status must be Active, Paused, or Skipped.');
+  const ref = db.collection(collections.orders).doc(req.params.id);
+  let failure = null;
+  await db.runTransaction(async transaction => {
+    failure = null;
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) {
+      failure = { status: 404, message: 'Order not found.' };
+      return;
+    }
+    if (snapshot.data().userId !== req.auth.uid) {
+      failure = { status: 403, message: 'You may only update your own order cycle.' };
+      return;
+    }
+    if (snapshot.data().status === 'Delivered' || snapshot.data().status === 'Cancelled') {
+      failure = { status: 409, message: 'A completed or cancelled order cycle cannot be changed.' };
+      return;
+    }
+    transaction.update(ref, { cycleStatus: status, updatedAt: FieldValue.serverTimestamp() });
+  });
+  if (failure) return fail(res, failure.status, failure.message);
+  return res.json({ success: true, status });
+}));
+
+app.get('/api/procurement/receipts', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const receipts = await listDocuments(collections.receipts, ref => ref.orderBy('createdAt', 'desc').limit(500));
+  return res.json({ success: true, data: clean(receipts) });
+}));
+
+app.post('/api/procurement/receipt', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const input = req.body || {};
+  const receivedUnits = Number(input.received_units);
+  const acceptedUnits = Number(input.accepted_units);
+  const rejectedUnits = Number(input.rejected_units);
+  const unitCost = Number(input.unit_cost);
+  if (typeof input.productId !== 'string' || typeof input.supplier_name !== 'string'
+      || !Number.isInteger(receivedUnits) || !Number.isInteger(acceptedUnits) || !Number.isInteger(rejectedUnits)
+      || receivedUnits <= 0 || acceptedUnits < 0 || rejectedUnits < 0
+      || acceptedUnits + rejectedUnits !== receivedUnits || !Number.isFinite(unitCost) || unitCost < 0) {
+    return fail(res, 400, 'A product, supplier, valid units, and non-negative unit cost are required; accepted plus rejected must equal received.');
+  }
+  const productRef = db.collection(collections.products).doc(input.productId);
+  const receiptRef = db.collection(collections.receipts).doc();
+  await db.runTransaction(async transaction => {
+    const productSnapshot = await transaction.get(productRef);
+    if (!productSnapshot.exists) {
+      const error = new Error('Product not found.');
+      error.status = 404;
+      throw error;
+    }
+    const product = productSnapshot.data();
+    transaction.create(receiptRef, {
+      id: receiptRef.id,
+      productId: input.productId,
+      productName: product.name,
+      supplierName: input.supplier_name.trim(),
+      receivedUnits,
+      acceptedUnits,
+      rejectedUnits,
+      unitCost,
+      rejectionReason: typeof input.rejection_reason === 'string' ? input.rejection_reason.trim() : '',
+      createdAt: Timestamp.now()
+    });
+    if (Number.isFinite(product.stockQuantity)) {
+      const stockQuantity = product.stockQuantity + acceptedUnits;
+      transaction.update(productRef, {
+        stockQuantity,
+        ...(stockQuantity > 0 && product.stock === 'Unavailable' ? { stock: 'In stock' } : {}),
+        updatedAt: FieldValue.serverTimestamp()
+      });
+    }
+  });
+  return res.status(201).json({ success: true, receiptId: receiptRef.id });
+}));
+
+app.get('/api/deliveries', requireAuth, requireRole('operations', 'delivery'), asyncRoute(async (req, res) => {
+  const deliveries = await listDocuments(collections.deliveries, ref => ref.orderBy('clusterRoute').limit(1000));
+  return res.json({ success: true, data: clean(deliveries) });
+}));
+
+app.put('/api/deliveries/:id', requireAuth, requireRole('delivery'), asyncRoute(async (req, res) => {
+  const { status, outcome_note: outcomeNote = '' } = req.body || {};
+  if (!['Delivered', 'Failed'].includes(status) || typeof outcomeNote !== 'string'
+      || outcomeNote.length > 255 || (status === 'Failed' && !outcomeNote.trim())) {
+    return fail(res, 400, 'Delivery status must be Delivered or Failed; failed deliveries require a reason of at most 255 characters.');
+  }
+  const deliveryRef = db.collection(collections.deliveries).doc(req.params.id);
+  const orderRef = db.collection(collections.orders).doc(req.params.id);
+  await db.runTransaction(async transaction => {
+    const deliverySnapshot = await transaction.get(deliveryRef);
+    const orderSnapshot = await transaction.get(orderRef);
+    if (!deliverySnapshot.exists) {
+      const error = new Error('Delivery not found.');
+      error.status = 404;
+      throw error;
+    }
+    if (deliverySnapshot.data().status !== 'Dispatched') {
+      const error = new Error('Only dispatched deliveries can be completed.');
+      error.status = 409;
+      throw error;
+    }
+    transaction.update(deliveryRef, { status, outcomeNote: outcomeNote.trim(), updatedAt: FieldValue.serverTimestamp() });
+    if (orderSnapshot.exists) transaction.update(orderRef, { status, updatedAt: FieldValue.serverTimestamp() });
+  });
+  return res.json({ success: true, status });
+}));
+
+app.get('/api/ai/forecast', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const forecasts = await buildForecast(4);
+  return res.json({ success: true, data: forecasts });
+}));
+
+app.get('/api/reports/sales', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const orders = await listOrdersSince(new Date(Date.now() - 28 * 86400000));
+  const products = await getProducts();
+  const productById = new Map(products.map(product => [product.id, product]));
+  const sold = fulfilledProductUnits(orders);
+  const soldIds = new Set(sold.map(item => item.productId));
+  return res.json({
+    success: true,
+    data: {
+      rangeDays: 28,
+      totalRevenue: periodSales(orders, 28).revenue,
+      rows: sold.map(item => ({
+        productId: item.productId,
+        name: productById.get(item.productId)?.name || item.productId,
+        units: item.units
+      })),
+      zeroSales: products.filter(product => product.active !== false
+        && product.stock !== 'Unavailable' && !soldIds.has(product.id))
+        .map(product => ({ productId: product.id, name: product.name }))
+    }
+  });
+}));
+
+app.get('/api/ai/procurement', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const [forecasts, products] = await Promise.all([buildForecast(4), getProducts()]);
+  return res.json({ success: true, data: recommendProcurement(forecasts, products) });
+}));
+
+app.get('/api/ai/inventory', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  return res.json({ success: true, data: await inventoryReport() });
+}));
+
+app.get('/api/ai/recommendations', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
+  const budget = Number(req.query.budget);
+  if (!Number.isFinite(budget) || budget < 0 || budget > 10000000) return fail(res, 400, 'A valid budget from 0 to 10,000,000 is required.');
+  const [orders, products] = await Promise.all([listOrdersForUser(req.auth.uid), getProducts()]);
+  return res.json({ success: true, data: recommendBasket(products, orders, budget) });
+}));
+
+app.get('/api/ai/delivery-groups', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const deliveries = await listDocuments(collections.deliveries, ref => ref.limit(1000));
+  return res.json({
+    success: true,
+    data: {
+      groups: groupDeliveriesByArea(deliveries),
+      limitation: 'Groups use delivery area labels only; road-distance routing requires coordinates or a routing service.'
+    }
+  });
+}));
+
+app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), requireAssistantLimit, asyncRoute(async (req, res) => {
+  const question = req.body && req.body.question;
+  if (typeof question !== 'string' || !question.trim() || question.length > 1000) {
+    return fail(res, 400, 'Question must be a non-empty string of at most 1000 characters.');
+  }
+  const models = (process.env.OPENROUTER_MODELS || '').split(',').map(model => model.trim()).filter(Boolean);
+  const intent = await classifyBusinessQuestion(question.trim(), {
+    apiKey: process.env.OPENROUTER_API_KEY,
+    models
+  });
+  const result = await assistantFacts(intent);
+  const bangla = /[\u0980-\u09FF]/.test(question);
+  return res.json({
+    success: true,
+    answer: assistantAnswer(result.intent, result.data, bangla),
+    groundedData: clean(result.data),
+    intent: result.intent,
+    language: bangla ? 'bn' : 'en',
+    limitations: 'All numeric claims are generated from Firestore data. Forecasts require sufficient order history; stock and expiry analyses require numeric stock and lot-expiry records.'
+  });
+}));
+
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+
+app.use((req, res) => fail(res, 404, 'Route not found.'));
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  if (error instanceof SyntaxError && error.status === 400 && 'body' in error) {
+    return fail(res, 400, 'Invalid JSON payload.');
+  }
+  const status = Number.isInteger(error.status) ? error.status : 500;
+  console.error('API request failed:', error.code || error.name || 'Error');
+  return fail(res, status, status < 500 ? error.message : 'The request could not be completed.');
+});
+
+if (require.main === module) {
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`AgriBasket API listening on port ${port} for Firebase project ${projectId}.`);
+  });
+}
+
+module.exports = app;
