@@ -2581,7 +2581,7 @@ function renderProcurement() {
               <td>${item.forecastUnits === null ? 'Insufficient history' : item.forecastUnits}</td>
               <td>${item.stockUnits === null ? 'Unknown' : item.stockUnits}</td>
               <td>${item.recommendedUnits === null ? 'Not calculated' : item.recommendedUnits}</td>
-              <td><span class="tag ${item.recommendedUnits > 0 ? 'warn' : 'ok'}">${escapeHtml(item.status.replaceAll('_', ' '))}</span></td>
+              <td><span class="tag ${item.recommendedUnits === null ? 'warn' : item.recommendedUnits > 0 ? 'warn' : 'ok'}">${escapeHtml(item.status.replaceAll('_', ' '))}</span></td>
             </tr>`;
           }).join('') || '<tr><td colspan="5">No forecast data is available.</td></tr>'}
         </tbody>
