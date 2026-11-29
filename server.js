@@ -5,8 +5,9 @@ const { createHash } = require('crypto');
 const { auth, db, projectId } = require('./src/firebase');
 const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, listOrdersSince } = require('./src/repositories/firestore');
 const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
-const { restockedProduct, stockAfterReceipt } = require('./src/services/orderInventory');
+const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('./src/services/orderInventory');
 const { isAssignedCourier } = require('./src/services/deliveryAccess');
+const { canDeleteAccount } = require('./src/services/accountDeletion');
 const {
   aggregateOrderItems,
   calculateOrderItems,
@@ -308,6 +309,7 @@ app.post('/api/login', rateLimit({
   const identity = await signIn(email.trim(), password);
   const profile = await getUserProfile(identity.localId);
   if (!profile) return fail(res, 403, 'Account profile is not configured. Contact an administrator.');
+  if (profile.status && String(profile.status).toLowerCase() !== 'active') return fail(res, 403, 'This account is not active. Contact support.');
   return res.json({
     success: true,
     user: safeUser(identity.localId, profile),
@@ -424,11 +426,58 @@ app.put('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
   return res.json({ success: true, user: safeUser(req.auth.uid, updated) });
 }));
 
-app.delete('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
+app.delete('/api/profile/:id', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
   if (req.params.id !== req.auth.uid) return fail(res, 403, 'You may only delete your own account.');
-  await auth.deleteUser(req.auth.uid);
-  await db.collection(collections.users).doc(req.auth.uid).delete();
-  return res.json({ success: true });
+
+  const uid = req.auth.uid;
+  const profileRef = db.collection(collections.users).doc(uid);
+  const profile = await profileRef.get();
+  if (!profile.exists) return fail(res, 404, 'Profile not found.');
+
+  const [orders, deliveries] = await Promise.all([
+    listDocuments(collections.orders, ref => ref.where('userId', '==', uid)),
+    listDocuments(collections.deliveries, ref => ref.where('customerId', '==', uid))
+  ]);
+  if (!canDeleteAccount(orders, deliveries)) {
+    return fail(res, 409, 'Complete or cancel all active orders and deliveries before deleting this account.');
+  }
+
+  await profileRef.update({ status: 'Deletion pending', updatedAt: FieldValue.serverTimestamp() });
+  await auth.revokeRefreshTokens(uid);
+
+  const changes = [
+    ...orders.map(order => ({
+      ref: db.collection(collections.orders).doc(order.id),
+      data: {
+        userId: null,
+        customerName: 'Deleted customer',
+        deliveryAddress: FieldValue.delete(),
+        customerPhone: FieldValue.delete()
+      }
+    })),
+    ...deliveries.map(delivery => ({
+      ref: db.collection(collections.deliveries).doc(delivery.id),
+      data: {
+        customerId: null,
+        address: FieldValue.delete(),
+        customerPhone: FieldValue.delete()
+      }
+    }))
+  ];
+
+  for (let index = 0; index < changes.length; index += 450) {
+    const batch = db.batch();
+    for (const change of changes.slice(index, index + 450)) batch.update(change.ref, change.data);
+    await batch.commit();
+  }
+
+  try {
+    await auth.deleteUser(uid);
+  } catch (error) {
+    if (error.code !== 'auth/user-not-found') throw error;
+  }
+  await profileRef.delete();
+  return res.json({ success: true, anonymizedOrders: orders.length, anonymizedDeliveries: deliveries.length });
 }));
 
 app.get('/api/products', asyncRoute(async (req, res) => {
@@ -547,6 +596,7 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
       totalAmount,
       status: 'Received',
       cycleStatus: 'Active',
+      stockDeducted: true,
       items: orderItems,
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now()
@@ -603,10 +653,12 @@ app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncR
   let notFound = false;
   let invalidTransition = false;
   let assignmentRequired = false;
+  let stockRestoreFailed = false;
   await db.runTransaction(async transaction => {
     notFound = false;
     invalidTransition = false;
     assignmentRequired = false;
+    stockRestoreFailed = false;
     const orderSnapshot = await transaction.get(orderRef);
     if (!orderSnapshot.exists) {
       notFound = true;
@@ -626,20 +678,24 @@ app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncR
       assignmentRequired = true;
       return;
     }
-    let stockSnapshots = [];
     if (status === 'Cancelled') {
-      const items = orderSnapshot.data().items || [];
+      const orderData = orderSnapshot.data();
+      const items = orderData.items || [];
       const productRefs = [...new Set(items.map(item => item.productId).filter(Boolean))]
         .map(id => db.collection(collections.products).doc(id));
-      stockSnapshots = productRefs.length ? await transaction.getAll(...productRefs) : [];
-      const quantities = new Map();
-      for (const item of items) {
-        if (item.productId) quantities.set(item.productId, (quantities.get(item.productId) || 0) + Number(item.quantity || 0));
+      const stockSnapshots = productRefs.length ? await transaction.getAll(...productRefs) : [];
+      const productsById = new Map(stockSnapshots.map(snapshot => [
+        snapshot.id,
+        snapshot.exists ? snapshot.data() : null
+      ]));
+      const stockUpdates = stockRestorationUpdates(items, productsById, orderData.stockDeducted);
+      if (stockUpdates === null) {
+        stockRestoreFailed = true;
+        return;
       }
-      for (const productSnapshot of stockSnapshots) {
-        if (!productSnapshot.exists) continue;
-        const update = restockedProduct(productSnapshot.data(), quantities.get(productSnapshot.id) || 0);
-        if (update) transaction.update(productSnapshot.ref, { ...update, updatedAt: FieldValue.serverTimestamp() });
+      for (const item of stockUpdates) {
+        const productSnapshot = stockSnapshots.find(snapshot => snapshot.id === item.productId);
+        transaction.update(productSnapshot.ref, { ...item.update, updatedAt: FieldValue.serverTimestamp() });
       }
     }
     transaction.update(orderRef, { status, updatedAt: FieldValue.serverTimestamp() });
@@ -652,6 +708,7 @@ app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncR
   });
   if (notFound) return fail(res, 404, 'Order not found.');
   if (assignmentRequired) return fail(res, 409, 'Assign this delivery to a courier before dispatching the order.');
+  if (stockRestoreFailed) return fail(res, 409, 'Stock could not be safely restored. Reconcile the affected product stock before cancelling this order.');
   if (invalidTransition) return fail(res, 409, 'Order status transition is not allowed.');
   return res.json({ success: true, status });
 }));

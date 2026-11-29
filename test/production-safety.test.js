@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { calculateOrderItems } = require('../src/services/orders');
 const { isAssignedCourier } = require('../src/services/deliveryAccess');
+const { canDeleteAccount } = require('../src/services/accountDeletion');
 
 test('orders reject products without a verified stock quantity', () => {
   const products = new Map([['rice', { name: 'Rice', price: 100 }]]);
@@ -35,4 +36,12 @@ test('a courier can only act on a delivery assigned to that exact account', () =
   assert.equal(isAssignedCourier(delivery, 'courier-456'), false);
   assert.equal(isAssignedCourier(delivery, ''), false);
   assert.equal(isAssignedCourier(null, 'courier-123'), false);
+});
+
+
+test('account deletion is blocked while any order or delivery is active', () => {
+  assert.equal(canDeleteAccount([{ status: 'Delivered' }], [{ status: 'Failed' }]), true);
+  assert.equal(canDeleteAccount([{ status: 'Preparing' }], []), false);
+  assert.equal(canDeleteAccount([{ status: 'Delivered' }], [{ status: 'Dispatched' }]), false);
+  assert.equal(canDeleteAccount([], []), true);
 });

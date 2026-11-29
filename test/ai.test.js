@@ -6,7 +6,7 @@ const { analyzeInventory } = require('../src/ai/inventory');
 const { recommendBasket } = require('../src/ai/recommendations');
 const { groupDeliveriesByArea } = require('../src/ai/delivery');
 const { localIntent } = require('../src/ai/openrouter');
-const { restockedProduct, stockAfterReceipt } = require('../src/services/orderInventory');
+const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('../src/services/orderInventory');
 const {
   aggregateOrderItems,
   calculateOrderItems,
@@ -175,4 +175,19 @@ test('stock receipts require a verified opening count and safe resulting total',
   assert.equal(stockAfterReceipt(-1, 5), null);
   assert.equal(stockAfterReceipt(10, -1), null);
   assert.equal(stockAfterReceipt(Number.MAX_SAFE_INTEGER, 1), null);
+});
+
+
+test('cancellation prepares all stock restorations before any writes', () => {
+  const products = new Map([['rice', { stockQuantity: 5, active: true }]]);
+  assert.deepEqual(
+    stockRestorationUpdates([{ productId: 'rice', quantity: 2 }], products, true),
+    [{ productId: 'rice', update: { stockQuantity: 7, stock: 'In stock' } }]
+  );
+  assert.equal(stockRestorationUpdates([{ productId: 'rice', quantity: 2 }], new Map(), true), null);
+  assert.equal(
+    stockRestorationUpdates([{ productId: 'rice', quantity: 2 }], new Map([['rice', { stockQuantity: -1 }]]), true),
+    null
+  );
+  assert.deepEqual(stockRestorationUpdates([{ productId: 'rice', quantity: 2 }], new Map(), false), []);
 });
