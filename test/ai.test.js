@@ -19,7 +19,9 @@ test('demand forecast excludes cancelled orders and refuses insufficient history
   const orders = [
     { status: 'Delivered', createdAt: new Date('2026-11-20T00:00:00Z'), items: [{ productId: 'rice', quantity: 3 }] },
     { status: 'Delivered', createdAt: new Date('2026-11-15T00:00:00Z'), items: [{ productId: 'rice', quantity: 2 }] },
-    { status: 'Cancelled', createdAt: new Date('2026-11-14T00:00:00Z'), items: [{ productId: 'rice', quantity: 100 }] }
+    { status: 'Cancelled', createdAt: new Date('2026-11-14T00:00:00Z'), items: [{ productId: 'rice', quantity: 100 }] },
+    { status: 'Dispatched', createdAt: new Date('2026-11-13T00:00:00Z'), items: [{ productId: 'rice', quantity: 80 }] },
+    { status: 'Preparing', createdAt: new Date('2026-11-12T00:00:00Z'), items: [{ productId: 'rice', quantity: 70 }] }
   ];
 
   const result = forecastDemand(orders, ['rice', 'dal'], { weeks: 4, now });
@@ -41,6 +43,11 @@ test('procurement requires known stock and rounds to procurement pack size', () 
   assert.equal(result[0].recommendedUnits, 10);
   assert.equal(result[0].status, 'requires_administrator_approval');
   assert.equal(result[1].recommendedUnits, null);
+  const invalidStock = recommendProcurement([
+    { productId: 'milk', forecastUnits: 4, status: 'forecast' }
+  ], [{ id: 'milk', stockQuantity: 1.5 }]);
+  assert.equal(invalidStock[0].recommendedUnits, null);
+  assert.equal(invalidStock[0].status, 'stock_quantity_unavailable');
   assert.equal(recommendProcurement([
     { productId: 'rice', forecastUnits: 1, status: 'forecast' }
   ], [{ id: 'rice', stockQuantity: 3 }], { minimumOrder: 5 })[0].recommendedUnits, 0);
@@ -88,35 +95,36 @@ test('stock restocking requires reliable counts and does not reactivate removed 
     stockQuantity: 3,
     stock: 'In stock'
   });
-
-  test('orders use catalogue prices, enforce aggregate quantities, and calculate totals', () => {
-    const request = [
-      { productId: 'rice', quantity: 2, price: 0.01 },
-      { productId: 'rice', quantity: 1, price: 0.01 }
-    ];
-    assert.equal(validOrderItems(request), true);
-    const quantities = aggregateOrderItems(request);
-    const items = calculateOrderItems(quantities, new Map([
-      ['rice', { name: 'Rice', detail: '5 kg', price: 420.25, stockQuantity: 3 }]
-    ]));
-    assert.deepEqual(items.map(item => [item.quantity, item.unitPrice, item.totalPrice]), [[3, 420.25, 1260.75]]);
-    assert.deepEqual(calculateOrderTotals(items), {
-      subtotal: 1260.75,
-      deliveryFee: 40,
-      totalAmount: 1300.75
-    });
-    assert.throws(() => aggregateOrderItems([
-      { id: 'rice', quantity: 60 },
-      { id: 'rice', quantity: 41 }
-    ]), /Combined quantity/);
-    assert.throws(() => calculateOrderItems(quantities, new Map([
-      ['rice', { name: 'Rice', price: 420.25, stockQuantity: 2 }]
-    ])), { status: 409 });
-  });
   assert.deepEqual(restockedProduct({ stockQuantity: 2, active: false }, 1), {
     stockQuantity: 3
   });
   assert.equal(restockedProduct({ stock: 'In stock' }, 3), null);
+  assert.equal(restockedProduct({ stockQuantity: Number.MAX_SAFE_INTEGER }, 1), null);
+});
+
+test('orders use catalogue prices, enforce aggregate quantities, and calculate totals', () => {
+  const request = [
+    { productId: 'rice', quantity: 2, price: 0.01 },
+    { productId: 'rice', quantity: 1, price: 0.01 }
+  ];
+  assert.equal(validOrderItems(request), true);
+  const quantities = aggregateOrderItems(request);
+  const items = calculateOrderItems(quantities, new Map([
+    ['rice', { name: 'Rice', detail: '5 kg', price: 420.25, stockQuantity: 3 }]
+  ]));
+  assert.deepEqual(items.map(item => [item.quantity, item.unitPrice, item.totalPrice]), [[3, 420.25, 1260.75]]);
+  assert.deepEqual(calculateOrderTotals(items), {
+    subtotal: 1260.75,
+    deliveryFee: 40,
+    totalAmount: 1300.75
+  });
+  assert.throws(() => aggregateOrderItems([
+    { id: 'rice', quantity: 60 },
+    { id: 'rice', quantity: 41 }
+  ]), /Combined quantity/);
+  assert.throws(() => calculateOrderItems(quantities, new Map([
+    ['rice', { name: 'Rice', price: 420.25, stockQuantity: 2 }]
+  ])), { status: 409 });
 });
 
 
@@ -141,6 +149,14 @@ test('basket recommendations never suggest more than recorded stock', () => {
   ]);
   assert.equal(result.total, 200);
   assert.ok(result.total <= 1000);
+  const invalidStock = recommendBasket([
+    { id: 'fractional', price: 10, stockQuantity: 0.5 },
+    { id: 'negative', price: 10, stockQuantity: -2 },
+    { id: 'unknown', price: 10 }
+  ], [], 100);
+  assert.deepEqual(invalidStock.items, [
+    { productId: 'unknown', quantity: 10, unitPrice: 10 }
+  ]);
 });
 
 test('inventory marks lots that expired earlier today as expired', () => {
