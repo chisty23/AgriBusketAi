@@ -57,6 +57,25 @@ test('procurement requires known stock and rounds to procurement pack size', () 
   ], [{ id: 'rice', stockQuantity: 3 }], { minimumOrder: 5 })[0].recommendedUnits, 0);
 });
 
+test('inventory flags zero stock and recognizes snake_case expiry fields', () => {
+  const now = new Date('2026-11-29T00:00:00Z');
+  const result = analyzeInventory([
+    { id: 'empty-rice', stock: 'Unavailable', stockQuantity: 0 },
+    { id: 'unknown', stock: 'Unverified' }
+  ], [
+    { id: 'lot-snake', productId: 'milk', expiry_date: '2026-11-30T00:00:00Z', quantity: 3 }
+  ], { now });
+  assert.deepEqual(result.lowStock, [{ productId: 'empty-rice', stock: 0 }]);
+  assert.equal(result.spoilageDataAvailable, true);
+  assert.equal(result.spoilageRisks.length, 1);
+});
+
+test('procurement unit constraints must be whole numbers', () => {
+  assert.throws(() => recommendProcurement([
+    { productId: 'rice', forecastUnits: 8, status: 'forecast' }
+  ], [{ id: 'rice', stockQuantity: 2 }], { packSize: 2.5 }), /Invalid procurement constraints/);
+});
+
 test('inventory reports spoilage only when expiry dates exist', () => {
   const now = new Date('2026-11-29T00:00:00Z');
   const products = [{ id: 'onion', stock: 'Low stock' }];
