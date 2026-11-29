@@ -1089,14 +1089,23 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
     models
   });
   const result = await assistantFacts(intent);
-  const bangla = /[\u0980-\u09FF]/.test(question);
+  const bangla = Array.from(question).some(character => {
+    const code = character.codePointAt(0);
+    return code >= 0x0980 && code <= 0x09FF;
+  });
+  const groundedData = clean(result.data);
+  const generatedAnswer = await generateBusinessAnswer(question.trim(), result.intent, groundedData, {
+    apiKey: process.env.OPENROUTER_API_KEY,
+    models
+  });
   return res.json({
     success: true,
-    answer: assistantAnswer(result.intent, result.data, bangla),
-    groundedData: clean(result.data),
+    answer: generatedAnswer || assistantAnswer(result.intent, result.data, bangla),
+    aiGenerated: Boolean(generatedAnswer),
+    groundedData,
     intent: result.intent,
     language: bangla ? 'bn' : 'en',
-    limitations: 'All numeric claims are generated from Firestore data. Forecasts require sufficient order history; stock and expiry analyses require numeric stock and lot-expiry records.'
+    limitations: 'Business figures come from Firestore. Forecasts need order history; inventory risk needs batch and expiry records.'
   });
 }));
 
