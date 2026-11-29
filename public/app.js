@@ -885,7 +885,7 @@ function hasVerifiedStock(product) {
 
 function changeQty(id, delta) {
   const p = products.find(x => x.id === id);
-  if (!p || p.stock === 'Unavailable' || !hasVerifiedStock(p) || p.stockQuantity === 0) return;
+  if (!p || p.active === false || p.stock === 'Unavailable' || !hasVerifiedStock(p) || p.stockQuantity === 0) return;
   if (delta > 0 && Number.isFinite(p.stockQuantity) && (basket[id] || 0) >= p.stockQuantity) {
     return notify('Requested quantity exceeds available stock.');
   }
@@ -898,7 +898,7 @@ function changeQty(id, delta) {
 
 function addItem(id) {
   const product = products.find(p => p.id === id);
-  if (!product || product.stock === 'Unavailable' || !hasVerifiedStock(product) || product.stockQuantity === 0) {
+  if (!product || product.active === false || product.stock === 'Unavailable' || !hasVerifiedStock(product) || product.stockQuantity === 0) {
     return notify('This product is unavailable until the store verifies its stock.');
   }
   if (Number.isFinite(product.stockQuantity) && (basket[id] || 0) >= product.stockQuantity) {
@@ -966,11 +966,11 @@ function renderCatalogue() {
 }
 
 function productCard(p) {
-  const q = basket[p.id] || 1;
+  const q = basket[p.id] || 0;
   const emoji = escapeHtml(p.emoji || '🧺');
   const verifiedStock = hasVerifiedStock(p);
   const none = p.stock === 'Unavailable' || !verifiedStock || p.stockQuantity === 0;
-  const stockLabel = !verifiedStock ? 'Stock not verified' : p.stockQuantity === 0 ? 'Out of stock' : p.stock;
+  const stockLabel = !verifiedStock ? 'Stock not verified' : p.stockQuantity === 0 ? 'Out of stock' : p.stock || 'In stock';
   const imgUrl = p.image_url || '';
 
   return `
@@ -989,11 +989,11 @@ function productCard(p) {
       <div class="price">${money(p.price)}</div>
       <div class="product-bottom">
         <div class="qty">
-          <button aria-label="Decrease ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',-1)">−</button>
+          <button aria-label="Decrease ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',-1)" ${q === 0 ? 'disabled' : ''}>−</button>
           <span>${q}</span>
-          <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',1)">+</button>
+          <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',1)" ${none || q >= p.stockQuantity ? 'disabled' : ''}>+</button>
         </div>
-        <button class="primary" ${none ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : 'Add'}</button>
+        <button class="primary" ${none ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : q ? 'Add more' : 'Add'}</button>
       </div>
     </article>
   `;
