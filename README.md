@@ -50,6 +50,10 @@ The `audit-fixes-2026-11` branch contains these targeted changes:
 - Inventory risk analysis now reports already-expired stock lots as `expired`, instead of silently omitting them.
 - Personalized basket suggestions now exclude inactive or zero-stock products and cap suggested quantities at recorded stock.
 - Regression tests cover expired lots and stock-limited recommendations.
+- Demand forecasting now counts delivered orders only, avoiding inflated demand from orders that are still being prepared or dispatched.
+- Basket and procurement recommendations reject malformed stock counts instead of treating fractional or negative counts as unlimited stock.
+- Stock receipt inputs require a non-empty supplier and safe integer quantities; malformed existing stock counts are rejected.
+- Cancellation restocking avoids writing totals outside JavaScript's safe integer range.
 
 These changes are source-level fixes only. Automated tests, live Firebase behavior, Cloud Run deployment, and the hosted website have not been executed or verified in this review environment.
 
