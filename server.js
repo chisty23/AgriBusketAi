@@ -36,7 +36,7 @@ const statusTransitions = {
   // Only the assigned courier can confirm a delivery outcome.
   Dispatched: new Set(),
   Delivered: new Set(),
-  Failed: new Set(),
+  Failed: new Set(['Cancelled']),
   Cancelled: new Set()
 };
 const assistantRateLimit = new Map();
