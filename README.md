@@ -41,6 +41,18 @@ Firestore collections are `users/{uid}`, `products/{productId}`, `orders/{orderI
 - The OpenRouter key pasted in the request must be revoked and replaced. It is not present in this code. Keep the replacement only in local environment/Secret Manager.
 - No production Firebase account, Firestore data, Authentication users, OpenRouter request, or deployment was accessed from this workspace.
 
+## Recent code review fixes
+
+The `audit-fixes-2026-11` branch contains these targeted changes:
+
+- Firebase Hosting now rewrites `/api/**` to the documented Cloud Run service `agribasket-api` in `us-central1`.
+- The browser uses same-origin `/api` requests when hosted, avoiding the old hardcoded Render API URL.
+- Inventory risk analysis now reports already-expired stock lots as `expired`, instead of silently omitting them.
+- Personalized basket suggestions now exclude inactive or zero-stock products and cap suggested quantities at recorded stock.
+- Regression tests cover expired lots and stock-limited recommendations.
+
+These changes are source-level fixes only. Automated tests, live Firebase behavior, Cloud Run deployment, and the hosted website have not been executed or verified in this review environment.
+
 ## Local setup
 
 1. In Firebase Console, enable **Authentication → Email/Password** and create a Firestore database in the chosen region.
