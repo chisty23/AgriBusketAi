@@ -54,3 +54,14 @@ test('inactive and non-delivery accounts cannot receive courier assignments', ()
   assert.equal(isActiveCourierProfile({ role: 'customer', status: 'active' }), false);
   assert.equal(isActiveCourierProfile(null), false);
 });
+
+const { resolveProductStockUpdate } = require('../src/services/productStock');
+
+test('product stock labels cannot claim availability when numeric stock is zero', () => {
+  assert.equal(resolveProductStockUpdate({ stockQuantity: 0, stock: 'Unavailable' }, 'In stock'), null);
+  assert.equal(resolveProductStockUpdate({ stockQuantity: 0, stock: 'Unavailable' }, 'Low stock'), null);
+  assert.deepEqual(resolveProductStockUpdate({ stockQuantity: 0, stock: 'Unavailable' }), { stock: 'Unavailable' });
+  assert.deepEqual(resolveProductStockUpdate({ stockQuantity: 0, stock: 'Unavailable' }, undefined, 5), { stockQuantity: 5, stock: 'In stock' });
+  assert.deepEqual(resolveProductStockUpdate({ stockQuantity: 8, stock: 'In stock' }, undefined, 0), { stockQuantity: 0, stock: 'Unavailable' });
+  assert.deepEqual(resolveProductStockUpdate({ stockQuantity: 8, stock: 'In stock' }, 'Unavailable'), { stock: 'Unavailable' });
+});
