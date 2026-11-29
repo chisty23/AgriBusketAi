@@ -1222,6 +1222,9 @@ async function confirmOrder() {
     });
     const data = await readApiResponse(res);
 
+    // Keep the key for failed requests so a retry cannot create a duplicate.
+    // Start a fresh key after a confirmed order so the next checkout is new.
+    orderIdempotencyKey = null;
     basket = {};
     cyclePaused = false;
     await loadUserOrdersFromMySQL();
