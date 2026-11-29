@@ -33,11 +33,13 @@ test('demand forecast excludes cancelled orders and refuses insufficient history
   assert.equal(forecastDemand([], ['rice'], { now })[0].status, 'insufficient_history');
 
   const overflow = forecastDemand([
-    { status: 'Delivered', createdAt: new Date('2026-11-20T00:00:00Z'), items: [{ productId: 'rice', quantity: Number.MAX_SAFE_INTEGER }] },
-    { status: 'Delivered', createdAt: new Date('2026-11-15T00:00:00Z'), items: [{ productId: 'rice', quantity: 1 }] }
+    { status: 'Delivered', createdAt: new Date('2026-11-20T00:00:00Z'), items: [{ productId: 'rice', quantity: 1 }] },
+    { status: 'Delivered', createdAt: new Date('2026-11-15T00:00:00Z'), items: [{ productId: 'rice', quantity: 1 }] },
+    { status: 'Delivered', createdAt: new Date('2026-11-14T00:00:00Z'), items: [{ productId: 'rice', quantity: Number.MAX_SAFE_INTEGER }] }
   ], ['rice'], { weeks: 4, now });
-  assert.equal(overflow[0].observedUnits, Number.MAX_SAFE_INTEGER);
-  assert.equal(overflow[0].forecastUnits, Math.ceil(Number.MAX_SAFE_INTEGER / 4));
+  assert.equal(overflow[0].observedUnits, 2);
+  assert.equal(overflow[0].observedWeeks, 2);
+  assert.equal(overflow[0].forecastUnits, 1);
 });
 
 test('procurement requires known stock and rounds to procurement pack size', () => {
