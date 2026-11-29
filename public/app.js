@@ -1221,7 +1221,9 @@ function renderOrders() {
   }
 
   const entries = Object.entries(lastOrder.items || {});
-  const steps = ['Received', 'Confirmed', 'Preparing', 'Dispatched', 'Delivered'];
+  const steps = lastOrder.status === 'Failed'
+    ? ['Received', 'Confirmed', 'Preparing', 'Dispatched', 'Failed']
+    : ['Received', 'Confirmed', 'Preparing', 'Dispatched', 'Delivered'];
   const statusIdx = steps.indexOf(lastOrder.status);
   const activeIdx = statusIdx >= 0 ? statusIdx : 0;
 
