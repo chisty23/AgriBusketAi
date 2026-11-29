@@ -169,8 +169,8 @@ async function generateConversationalAnswer(question, options = {}) {
       .slice(-10)
       .map(message => ({ role: message.role, content: message.content.trim().slice(0, 1500) }))
     : [];
-  const banglaScript = /[\\u0980-\\u09FF]/.test(question);
-  const banglish = !banglaScript && /\\b(ami|amar|tumi|tomar|tumar|kemon|ki|keno|valo|bhalo|acchi|achi|hobe|korbo|dhonnobad)\\b/i.test(question);
+  const banglaScript = /[\u0980-\u09FF]/.test(question);
+  const banglish = !banglaScript && /\b(ami|amar|tumi|tomar|tumar|kemon|ki|keno|valo|bhalo|acchi|achi|hobe|korbo|dhonnobad)\b/i.test(question);
   const languageInstruction = banglaScript
     ? 'Reply in natural, conversational Bangla using Bangla script.'
     : banglish
@@ -214,8 +214,8 @@ async function generateConversationalAnswer(question, options = {}) {
 }
 
 function conversationFallback(question) {
-  const bangla = /[\\u0980-\\u09FF]/.test(question);
-  const banglish = !bangla && /\\b(ami|amar|tumi|tomar|tumar|kemon|ki|keno|valo|bhalo|acchi|achi|hobe|korbo|dhonnobad)\\b/i.test(question);
+  const bangla = /[\u0980-\u09FF]/.test(question);
+  const banglish = !bangla && /\b(ami|amar|tumi|tomar|tumar|kemon|ki|keno|valo|bhalo|acchi|achi|hobe|korbo|dhonnobad)\b/i.test(question);
   if (bangla) return 'আমি এখন স্বাভাবিক কথোপকথনের সেবা পেতে পারছি না। একটু পরে আবার চেষ্টা করবেন?';
   if (banglish) return 'Ekhon amar conversation service kaj korche na. Ektu pore abar try korben?';
   return "I'm having trouble reaching my conversation service right now. Please try again in a moment.";
