@@ -282,7 +282,7 @@ function validateProfileForm(data) {
  */
 async function fetchSubscriberProfile(id) {
   try {
-    const response = await apiFetch(`${API_BASE_URL}/api/profile/${id}`);
+    const response = await apiFetch(`${API_BASE_URL}/api/profile/${encodeURIComponent(id)}`);
     const result = await readApiResponse(response);
 
     currentUser = result.data;
@@ -356,7 +356,7 @@ async function loginSubscriber(email, password) {
  * Send updated profile data to Node.js REST API: PUT /api/profile/:id
  */
 async function updateSubscriberProfile(id, updatedData) {
-  const response = await apiFetch(`${API_BASE_URL}/api/profile/${id}`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/profile/${encodeURIComponent(id)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(updatedData)
@@ -2102,7 +2102,7 @@ async function assignDeliveryStop(id) {
 async function loadUserOrdersFromMySQL() {
   if (!currentUser || !currentUser.id) return;
   try {
-    const res = await apiFetch(`${API_BASE_URL}/api/orders/user/${currentUser.id}`);
+    const res = await apiFetch(`${API_BASE_URL}/api/orders/user/${encodeURIComponent(currentUser.id)}`);
     const data = await readApiResponse(res);
     if (data.success && Array.isArray(data.data) && data.data.length > 0) {
       const orders = data.data;
@@ -2254,7 +2254,7 @@ async function updateOrderStatus(orderId, newStatus) {
   if (newStatus === 'Cancelled' && existingOrder?.status === 'Failed'
       && !confirm('Close this failed order only after the returned goods have been physically checked. The system will restore the ordered quantities to stock. Continue?')) return;
   try {
-    const res = await apiFetch(`${API_BASE_URL}/api/orders/${orderId}/status`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/status`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: newStatus })
@@ -2271,7 +2271,7 @@ async function updateOrderStatus(orderId, newStatus) {
 async function updateOrderCycle(status) {
   if (!lastOrder) return;
   try {
-    const response = await apiFetch(`${API_BASE_URL}/api/orders/${lastOrder.id}/cycle`, {
+    const response = await apiFetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(lastOrder.id)}/cycle`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status })
@@ -2543,7 +2543,7 @@ async function updateDeliveryStop(id, newStatus, outcomeNote = '') {
   renderDeliveries();
 
   try {
-    const res = await apiFetch(`${API_BASE_URL}/api/deliveries/${id}`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/deliveries/${encodeURIComponent(id)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
