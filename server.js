@@ -867,10 +867,7 @@ app.post('/api/deliveries/:id/retry', requireAuth, requireRole('operations'), as
   let failure = null;
   await db.runTransaction(async transaction => {
     failure = null;
-    const [deliverySnapshot, orderSnapshot] = await Promise.all([
-      transaction.get(deliveryRef),
-      transaction.get(orderRef)
-    ]);
+    const [deliverySnapshot, orderSnapshot] = await transaction.getAll(deliveryRef, orderRef);
     if (!deliverySnapshot.exists || !orderSnapshot.exists) {
       failure = { status: 404, message: 'The failed delivery or its order could not be found.' };
       return;
