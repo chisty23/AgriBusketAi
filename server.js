@@ -6,7 +6,7 @@ const { auth, db, projectId } = require('./src/firebase');
 const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, listOrdersSince } = require('./src/repositories/firestore');
 const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
 const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('./src/services/orderInventory');
-const { isAssignedCourier } = require('./src/services/deliveryAccess');
+const { isAssignedCourier, failedDeliveryRetryUpdates } = require('./src/services/deliveryAccess');
 const { canDeleteAccount } = require('./src/services/accountDeletion');
 const {
   aggregateOrderItems,
@@ -859,6 +859,43 @@ app.put('/api/deliveries/:id/assignment', requireAuth, requireRole('operations')
   });
   if (failure) return fail(res, failure.status, failure.message);
   return res.json({ success: true, assignedCourierUid: courierUid.trim() });
+}));
+
+app.post('/api/deliveries/:id/retry', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const deliveryRef = db.collection(collections.deliveries).doc(req.params.id);
+  const orderRef = db.collection(collections.orders).doc(req.params.id);
+  let failure = null;
+  await db.runTransaction(async transaction => {
+    failure = null;
+    const [deliverySnapshot, orderSnapshot] = await Promise.all([
+      transaction.get(deliveryRef),
+      transaction.get(orderRef)
+    ]);
+    if (!deliverySnapshot.exists || !orderSnapshot.exists) {
+      failure = { status: 404, message: 'The failed delivery or its order could not be found.' };
+      return;
+    }
+    const updates = failedDeliveryRetryUpdates(
+      { ...deliverySnapshot.data(), id: deliverySnapshot.id },
+      { ...orderSnapshot.data(), id: orderSnapshot.id }
+    );
+    if (!updates) {
+      failure = { status: 409, message: 'Only a failed delivery linked to a failed order can be retried.' };
+      return;
+    }
+    transaction.update(deliveryRef, {
+      ...updates.delivery,
+      retryCount: FieldValue.increment(1),
+      lastRetryAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp()
+    });
+    transaction.update(orderRef, {
+      ...updates.order,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+  });
+  if (failure) return fail(res, failure.status, failure.message);
+  return res.json({ success: true, status: 'Queued', orderStatus: 'Preparing' });
 }));
 
 app.get('/api/deliveries', requireAuth, requireRole('operations', 'delivery'), asyncRoute(async (req, res) => {
