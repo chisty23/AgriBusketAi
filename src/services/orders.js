@@ -10,7 +10,7 @@ function validOrderItems(items) {
 function aggregateOrderItems(items) {
   const quantities = new Map();
   for (const item of items) {
-    const id = item.productId || item.id;
+    const id = (item.productId || item.id).trim();
     quantities.set(id, (quantities.get(id) || 0) + Number(item.quantity));
   }
   if ([...quantities.values()].some(quantity => quantity > 100)) {
