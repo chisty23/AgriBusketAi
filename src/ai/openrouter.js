@@ -19,6 +19,13 @@ function localIntent(text) {
   return 'unknown';
 }
 
+function isSimpleGreeting(text) {
+  const value = String(text || '').trim().toLowerCase()
+    .replace(/[.!?,،؟。]+$/g, '')
+    .replace(/\\s+/g, ' ');
+  return /^(?:hi|hello|hey|hiya|howdy|good morning|good afternoon|good evening|assalamu alaikum|salam|হাই|হ্যালো|আসসালামু আলাইকুম|সালাম)(?: there)?$/.test(value);
+}
+
 async function classifyBusinessQuestion(text, options) {
   const apiKey = options.apiKey;
   const models = options.models || [];
@@ -101,4 +108,4 @@ async function generateBusinessAnswer(question, intent, data, options = {}) {
   return null;
 }
 
-module.exports = { classifyBusinessQuestion, generateBusinessAnswer, localIntent };
+module.exports = { classifyBusinessQuestion, generateBusinessAnswer, isSimpleGreeting, localIntent };
