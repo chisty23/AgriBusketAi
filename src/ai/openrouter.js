@@ -74,62 +74,81 @@ function smallTalkReply(text) {
   return null;
 }
 
+
+function configuredProviderModels(options = {}) {
+  if (Array.isArray(options.providers)) {
+    return options.providers.flatMap(provider => {
+      if (!provider || !provider.apiKey || !provider.baseUrl || !Array.isArray(provider.models)) return [];
+      return provider.models.filter(Boolean).map(model => ({ ...provider, model }));
+    });
+  }
+  if (!options.apiKey || !Array.isArray(options.models)) return [];
+  return options.models.filter(Boolean).map(model => ({
+    name: 'OpenRouter',
+    apiKey: options.apiKey,
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model
+  }));
+}
+
+function requestChatCompletion(provider, body, timeoutMs, title) {
+  return fetch(provider.baseUrl + '/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + provider.apiKey,
+      'Content-Type': 'application/json',
+      'X-Title': title
+    },
+    signal: AbortSignal.timeout(timeoutMs),
+    body: JSON.stringify({ ...body, model: provider.model })
+  });
+}
+
+
 async function classifyBusinessQuestion(text, options = {}) {
-  const apiKey = options.apiKey;
-  const models = options.models || [];
-  // The latest message decides the intent. Earlier turns are context only,
-  // so an old sales question cannot turn a new maths or small-talk message into sales.
-  if (!apiKey || models.length === 0) return localIntent(text);
+  const providers = configuredProviderModels(options);
+  // The latest message decides the intent. Earlier turns are context only.
+  if (providers.length === 0) return localIntent(text);
   const history = Array.isArray(options.history)
     ? options.history.filter(message => message && ['user', 'assistant'].includes(message.role)
       && typeof message.content === 'string').slice(-8)
       .map(message => ({ role: message.role, content: message.content.slice(0, 1000) }))
     : [];
 
-  for (const model of models) {
+  for (const provider of providers) {
     try {
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          'X-Title': 'AgriBasket Business Assistant'
-        },
-        signal: AbortSignal.timeout(options.timeoutMs || 12000),
-        body: JSON.stringify({
-          model,
-          temperature: 0,
-          response_format: { type: 'json_object' },
-          messages: [
-            {
-              role: 'system',
-              content: `Classify the user's latest message using the conversation context. Choose one intent only: ${[...allowedIntents].join(', ')}. Use unknown for greetings, small talk, feelings, opinions, general knowledge, jokes, personal conversation, and anything that is not asking about AgriBasket sales, top products, demand forecasts, procurement, inventory risks, or delivery groups. Use the conversation context only to understand follow-up references. Do not force ordinary conversation into a business intent. Return JSON exactly as {"intent":"..."}; never answer the question.`
-            },
-            ...history,
-            { role: 'user', content: text }
-          ]
-        })
-      });
-      if (!response.ok) continue;
+      const response = await requestChatCompletion(provider, {
+        temperature: 0,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content: `Classify the user's latest message using the conversation context. Choose one intent only: ${[...allowedIntents].join(', ')}. Use unknown for greetings, small talk, feelings, opinions, general knowledge, jokes, personal conversation, and anything that is not asking about AgriBasket sales, top products, demand forecasts, procurement, inventory risks, or delivery groups. Use the conversation context only to understand follow-up references. Do not force ordinary conversation into a business intent. Return JSON exactly as {"intent":"..."}; never answer the question.`
+          },
+          ...history,
+          { role: 'user', content: text }
+        ]
+      }, options.timeoutMs || 9000, 'AgriBasket Business Assistant');
+      if (!response.ok) {
+        console.warn(provider.name + ' intent request failed with HTTP ' + response.status + '.');
+        continue;
+      }
       const result = await response.json();
       const content = result.choices && result.choices[0] && result.choices[0].message
         && result.choices[0].message.content;
       const parsed = JSON.parse(content);
       if (allowedIntents.has(parsed.intent)) return parsed.intent;
     } catch (error) {
-      if (error.name !== 'AbortError' && error.name !== 'TimeoutError') {
-        console.warn(`OpenRouter intent classification failed for configured model ${model}.`);
-      }
+      console.warn(provider.name + ' intent request failed: ' + error.name);
     }
   }
   return localIntent(text);
 }
 
 async function generateBusinessAnswer(question, intent, data, options = {}) {
-  const apiKey = options.apiKey;
-  const models = options.models || [];
-  if (!apiKey || !models.length) return null;
-  const bangla = /[\u0980-\u09FF]/.test(question);
+  const providers = configuredProviderModels(options);
+  if (!providers.length) return null;
+  const bangla = /[\\u0980-\\u09FF]/.test(question);
   const facts = JSON.stringify({ intent, data });
   const history = Array.isArray(options.history) ? options.history
     .filter(message => message && ['user', 'assistant'].includes(message.role)
@@ -137,77 +156,65 @@ async function generateBusinessAnswer(question, intent, data, options = {}) {
     .slice(-12)
     .map(message => ({ role: message.role, content: message.content.slice(0, 2000) })) : [];
   const messages = [
-    { role: 'system', content: 'You are AgriBasket’s helpful operations assistant. Reply like a knowledgeable colleague: natural, clear, direct, and conversational. Handle ordinary conversation, greetings, explanations and follow-up questions as well as operations questions. Use the user’s language; answer Bangla questions in Bangla. Remember the conversation context. Use only supplied Firestore facts for business numbers, stock, sales, dates, and operational claims. Never invent missing values, physical stock, quality inspections, supplier details, or completed actions. If data is missing or marked demo/sample, say so plainly. Explain what figures mean and suggest one practical next step when useful. Do not mention internal intent labels or raw JSON.' },
+    { role: 'system', content: 'You are AgriBasket’s helpful operations assistant. Reply like a knowledgeable colleague: natural, clear, direct, and conversational. Use the user’s language; answer Bangla questions in Bangla. Use only supplied Firestore facts for business numbers, stock, sales, dates, and operational claims. Never invent missing values, physical stock, quality inspections, supplier details, or completed actions. If data is missing or marked demo/sample, say so plainly. Explain what figures mean and suggest one practical next step when useful. Do not mention internal intent labels or raw JSON.' },
     ...history,
-    { role: 'user', content: question + '\n\nCurrent verified business context (the only source of business facts): ' + facts + '\nIf the question is unrelated to business data, answer normally without forcing this context into the reply. Reply naturally in ' + (bangla ? 'Bangla' : 'English') + '.' }
+    { role: 'user', content: question + '\\n\\nCurrent verified business context (the only source of business facts): ' + facts + '\\nIf the question is unrelated to business data, answer normally without forcing this context into the reply. Reply naturally in ' + (bangla ? 'Bangla' : 'English') + '.' }
   ];
-  for (const model of models) {
+  for (const provider of providers) {
     try {
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', 'X-Title': 'AgriBasket Business Assistant' },
-        signal: AbortSignal.timeout(options.timeoutMs || 18000),
-        body: JSON.stringify({ model, temperature: 0.55, max_tokens: 800, messages })
-      });
+      const response = await requestChatCompletion(provider, {
+        temperature: 0.45,
+        max_tokens: 650,
+        messages
+      }, options.timeoutMs || 14000, 'AgriBasket Business Assistant');
       if (!response.ok) {
-        console.warn('OpenRouter answer request failed with HTTP ' + response.status + ' for model ' + model + '.');
+        console.warn(provider.name + ' business answer failed with HTTP ' + response.status + '.');
         continue;
       }
       const result = await response.json();
       const answer = result.choices && result.choices[0] && result.choices[0].message && result.choices[0].message.content;
       if (typeof answer === 'string' && answer.trim()) return answer.trim();
-      console.warn('OpenRouter returned no text for model ' + model + '.');
     } catch (error) {
-      console.warn('OpenRouter answer generation failed for model ' + model + ': ' + error.name);
+      console.warn(provider.name + ' business answer failed: ' + error.name);
     }
   }
   return null;
 }
 
-
 async function generateConversationalAnswer(question, options = {}) {
-  const apiKey = options.apiKey;
-  const models = options.models || [];
-  if (!apiKey || !models.length) return null;
-
+  const providers = configuredProviderModels(options);
+  if (!providers.length) return null;
   const history = Array.isArray(options.history)
     ? options.history
       .filter(message => message && ['user', 'assistant'].includes(message.role)
         && typeof message.content === 'string' && message.content.trim())
       .slice(-10)
-      .map(message => ({ role: message.role, content: message.content.trim().slice(0, 1500) }))
+      .map(message => ({ role: message.role, content: message.content.trim().slice(0, 1200) }))
     : [];
-  const banglaScript = /[\u0980-\u09FF]/.test(question);
-  const banglish = !banglaScript && /\b(ami|amar|tumi|tomar|tumar|kemon|ki|keno|valo|bhalo|acchi|achi|hobe|korbo|dhonnobad)\b/i.test(question);
+  const banglaScript = /[\\u0980-\\u09FF]/.test(question);
+  const banglish = !banglaScript && /\\b(ami|amar|tumi|tomar|tumar|kemon|ki|keno|valo|bhalo|acchi|achi|hobe|korbo|dhonnobad)\\b/i.test(question);
   const languageInstruction = banglaScript
     ? 'Reply in natural, conversational Bangla using Bangla script.'
     : banglish
       ? 'Reply in natural Banglish using Romanized Bangla, matching the user.'
       : 'Reply in natural, conversational English.';
-
   const messages = [
     {
       role: 'system',
-      content: 'You are AgriBasket AI, a friendly conversational assistant for an agricultural business. Talk naturally like a helpful person, not like a rigid FAQ bot. You can respond to everyday conversation, feelings, opinions, greetings, follow-up questions, and general questions. Do not turn every topic into a business discussion or repeat a list of business features. Be warm but not overenthusiastic. Keep simple replies short; explain more when asked. Ask a relevant follow-up only when it helps the conversation. Be honest that you are an AI. For AgriBasket operational facts (sales, prices, stock, orders, procurement, deliveries), never invent data or claim actions; tell the user when verified business data is needed. ' + languageInstruction
+      content: 'You are AgriBasket AI, a friendly conversational assistant for an agricultural business. Talk naturally like a helpful person. Handle everyday conversation, feelings, opinions, general questions, and follow-ups. Do not turn every topic into a business discussion or repeat a list of business features. Keep simple replies short; explain more when asked. Be honest that you are an AI. For AgriBasket operational facts (sales, prices, stock, orders, procurement, deliveries), never invent data or claim actions; verified business data is required. ' + languageInstruction
     },
     ...history,
     { role: 'user', content: question.trim().slice(0, 1000) }
   ];
-
-  for (const model of models) {
+  for (const provider of providers) {
     try {
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: 'Bearer ' + apiKey,
-          'Content-Type': 'application/json',
-          'X-Title': 'AgriBasket AI'
-        },
-        signal: AbortSignal.timeout(options.timeoutMs || 18000),
-        body: JSON.stringify({ model, temperature: 0.75, max_tokens: 600, messages })
-      });
+      const response = await requestChatCompletion(provider, {
+        temperature: 0.65,
+        max_tokens: 350,
+        messages
+      }, options.timeoutMs || 12000, 'AgriBasket AI');
       if (!response.ok) {
-        console.warn('OpenRouter conversation request failed with HTTP ' + response.status + ' for model ' + model + '.');
+        console.warn(provider.name + ' conversation request failed with HTTP ' + response.status + '.');
         continue;
       }
       const result = await response.json();
@@ -215,7 +222,7 @@ async function generateConversationalAnswer(question, options = {}) {
         && result.choices[0].message.content;
       if (typeof answer === 'string' && answer.trim()) return answer.trim();
     } catch (error) {
-      console.warn('OpenRouter conversation request failed for model ' + model + ': ' + error.name);
+      console.warn(provider.name + ' conversation request failed: ' + error.name);
     }
   }
   return null;
@@ -262,4 +269,4 @@ function conversationFallback(question) {
   return "I'm having trouble reaching my conversation service right now. Please try again in a moment.";
 }
 
-module.exports = { classifyBusinessQuestion, generateBusinessAnswer, generateConversationalAnswer, conversationFallback, localConversationalFallback, isSimpleGreeting, localIntent, smallTalkReply };
+module.exports = { configuredProviderModels, requestChatCompletion, classifyBusinessQuestion, generateBusinessAnswer, generateConversationalAnswer, conversationFallback, localConversationalFallback, isSimpleGreeting, localIntent, smallTalkReply };
