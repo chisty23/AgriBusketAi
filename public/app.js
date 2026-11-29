@@ -817,7 +817,8 @@ function paintNav() {
     navEl.innerHTML = links.map(([id, label]) => {
       let isActive = false;
       if (!isLoggedIn) {
-        if (id === 'signup') isActive = (authMode === 'signup');
+        if (id === 'catalogue') isActive = (page === 'catalogue');
+        else if (id === 'signup') isActive = (authMode === 'signup');
         else if (id === 'account') isActive = (authMode === 'login');
       } else {
         isActive = (page === id);
@@ -900,6 +901,11 @@ function hasVerifiedStock(product) {
 }
 
 function changeQty(id, delta) {
+  if (!isLoggedIn || !currentUser) {
+    notify('Please sign in to add products to your basket.');
+    showPage('account');
+    return;
+  }
   const p = products.find(x => x.id === id);
   if (!p || p.active === false || p.stock === 'Unavailable' || !hasVerifiedStock(p) || p.stockQuantity === 0) return;
   if (delta > 0 && (basket[id] || 0) >= 100) return notify('The maximum is 100 units per product in one order.');
@@ -915,6 +921,11 @@ function changeQty(id, delta) {
 }
 
 function addItem(id) {
+  if (!isLoggedIn || !currentUser) {
+    notify('Please sign in to add products to your basket.');
+    showPage('account');
+    return;
+  }
   const product = products.find(p => p.id === id);
   if (!product || product.active === false || product.stock === 'Unavailable' || !hasVerifiedStock(product) || product.stockQuantity === 0) {
     return notify('This product is unavailable until the store verifies its stock.');
