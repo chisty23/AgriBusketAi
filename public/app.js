@@ -2603,7 +2603,7 @@ function renderProcurement() {
           <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>${products.map(product => `<tr>
             <td>${escapeHtml(product.name)}</td><td>${escapeHtml(product.category)}</td>
-            <td>${money(product.price)}</td><td>${Number.isSafeInteger(product.stockQuantity) ? product.stockQuantity : 'Unverified'} <small class="detail">${escapeHtml(product.stock || 'Unknown')}</small></td>
+            <td>${money(product.price)}</td><td>${Number.isSafeInteger(product.stockQuantity) ? product.stockQuantity : 'Unverified'} <small class="detail">${escapeHtml(product.stock || (Number.isSafeInteger(product.stockQuantity) ? (product.stockQuantity === 0 ? 'Unavailable' : 'In stock') : 'Unknown'))}</small></td>
             <td><span class="tag ${product.active === false ? 'warn' : 'ok'}">${product.active === false ? 'Inactive' : 'Active'}</span></td>
             <td><button class="outline" onclick="editProduct('${escapeHtml(product.id)}')">Edit</button>
               <button class="outline" ${product.active === false ? 'disabled' : ''} onclick="deleteProduct('${escapeHtml(product.id)}')">Mark unavailable</button></td>
