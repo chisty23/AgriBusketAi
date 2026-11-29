@@ -148,7 +148,7 @@ async function classifyBusinessQuestion(text, options = {}) {
 async function generateBusinessAnswer(question, intent, data, options = {}) {
   const providers = configuredProviderModels(options);
   if (!providers.length) return null;
-  const bangla = /[\\u0980-\\u09FF]/.test(question);
+  const bangla = /[\u0980-\u09FF]/.test(question);
   const facts = JSON.stringify({ intent, data });
   const history = Array.isArray(options.history) ? options.history
     .filter(message => message && ['user', 'assistant'].includes(message.role)
@@ -158,7 +158,7 @@ async function generateBusinessAnswer(question, intent, data, options = {}) {
   const messages = [
     { role: 'system', content: 'You are AgriBasket’s helpful operations assistant. Reply like a knowledgeable colleague: natural, clear, direct, and conversational. Use the user’s language; answer Bangla questions in Bangla. Use only supplied Firestore facts for business numbers, stock, sales, dates, and operational claims. Never invent missing values, physical stock, quality inspections, supplier details, or completed actions. If data is missing or marked demo/sample, say so plainly. Explain what figures mean and suggest one practical next step when useful. Do not mention internal intent labels or raw JSON.' },
     ...history,
-    { role: 'user', content: question + '\\n\\nCurrent verified business context (the only source of business facts): ' + facts + '\\nIf the question is unrelated to business data, answer normally without forcing this context into the reply. Reply naturally in ' + (bangla ? 'Bangla' : 'English') + '.' }
+    { role: 'user', content: question + '\n\nCurrent verified business context (the only source of business facts): ' + facts + '\nIf the question is unrelated to business data, answer normally without forcing this context into the reply. Reply naturally in ' + (bangla ? 'Bangla' : 'English') + '.' }
   ];
   for (const provider of providers) {
     try {
@@ -191,8 +191,8 @@ async function generateConversationalAnswer(question, options = {}) {
       .slice(-10)
       .map(message => ({ role: message.role, content: message.content.trim().slice(0, 1200) }))
     : [];
-  const banglaScript = /[\\u0980-\\u09FF]/.test(question);
-  const banglish = !banglaScript && /\\b(ami|amar|tumi|tomar|tumar|kemon|ki|keno|valo|bhalo|acchi|achi|hobe|korbo|dhonnobad)\\b/i.test(question);
+  const banglaScript = /[\u0980-\u09FF]/.test(question);
+  const banglish = !banglaScript && /\b(ami|amar|tumi|tomar|tumar|kemon|ki|keno|valo|bhalo|acchi|achi|hobe|korbo|dhonnobad)\b/i.test(question);
   const languageInstruction = banglaScript
     ? 'Reply in natural, conversational Bangla using Bangla script.'
     : banglish
