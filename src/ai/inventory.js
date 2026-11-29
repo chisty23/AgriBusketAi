@@ -10,14 +10,15 @@ function analyzeInventory(products, stockLots, options) {
   const spoilageRisks = (stockLots || []).flatMap(lot => {
     const expiry = lot.expiryDate && new Date(lot.expiryDate);
     if (!expiry || Number.isNaN(expiry.getTime())) return [];
-    const daysUntilExpiry = Math.ceil((expiry.getTime() - now.getTime()) / 86400000);
+    const millisecondsUntilExpiry = expiry.getTime() - now.getTime();
+    const daysUntilExpiry = Math.ceil(millisecondsUntilExpiry / 86400000);
     if (daysUntilExpiry > 14) return [];
     return [{
       productId: lot.productId,
       lotId: lot.id,
       daysUntilExpiry,
       quantity: Number.isFinite(lot.quantity) ? lot.quantity : null,
-      risk: daysUntilExpiry < 0 ? 'expired' : daysUntilExpiry <= 3 ? 'high' : daysUntilExpiry <= 7 ? 'medium' : 'low'
+      risk: millisecondsUntilExpiry <= 0 ? 'expired' : daysUntilExpiry <= 3 ? 'high' : daysUntilExpiry <= 7 ? 'medium' : 'low'
     }];
   });
 
