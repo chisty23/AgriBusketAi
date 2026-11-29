@@ -5,7 +5,7 @@ const { recommendProcurement } = require('../src/ai/procurement');
 const { analyzeInventory } = require('../src/ai/inventory');
 const { recommendBasket } = require('../src/ai/recommendations');
 const { groupDeliveriesByArea } = require('../src/ai/delivery');
-const { localIntent } = require('../src/ai/openrouter');
+const { localIntent, generateBusinessAnswer } = require('../src/ai/openrouter');
 const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('../src/services/orderInventory');
 const { failedDeliveryRetryUpdates } = require('../src/services/deliveryAccess');
 const {
@@ -371,4 +371,31 @@ test('demand forecast safely ignores invalid Firestore Timestamp dates', () => {
   ], ['rice'], { weeks: 2, now });
   assert.equal(result[0].observedUnits, 0);
   assert.equal(result[0].status, 'insufficient_history');
+});
+
+test('OpenRouter assistant generates a natural answer grounded in supplied business data', async () => {
+  const originalFetch = global.fetch;
+  let requestBody;
+  let authorization;
+  global.fetch = async (url, options) => {
+    requestBody = JSON.parse(options.body);
+    authorization = options.headers.Authorization;
+    return { ok: true, json: async () => ({ choices: [{ message: { content: 'Rice stock is 80 units in the demo catalogue. Please verify the physical count before using it for real orders.' } }] }) };
+  };
+  try {
+    const answer = await generateBusinessAnswer('How much rice is available?', 'inventory_risks', { products: [{ id: 'rice', stockQuantity: 80, demoData: true }] }, {
+      apiKey: 'test-key', models: ['openai/gpt-4o-mini']
+    });
+    assert.match(answer, /80 units/);
+    assert.equal(authorization, 'Bearer test-key');
+    assert.equal(requestBody.messages[0].role, 'system');
+    assert.match(requestBody.messages[0].content, /Never invent missing values/);
+    assert.match(requestBody.messages[1].content, /How much rice is available/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('OpenRouter answer generation safely falls back when no key is configured', async () => {
+  assert.equal(await generateBusinessAnswer('hello', 'unknown', null, { models: ['openai/gpt-4o-mini'] }), null);
 });

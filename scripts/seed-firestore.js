@@ -28,25 +28,38 @@ const demoProducts = [
 ];
 
 async function seed() {
-  if (process.env.SEED_DEMO_DATA !== 'true' || process.env.NODE_ENV === 'production') {
-    throw new Error('Set SEED_DEMO_DATA=true outside production to create demo products.');
+  if (process.env.SEED_DEMO_DATA !== 'true' || (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_DATA_IN_PRODUCTION !== 'true')) {
+    throw new Error('Set SEED_DEMO_DATA=true. In production, also set ALLOW_DEMO_DATA_IN_PRODUCTION=true for an intentional demo-data refresh.');
   }
   let created = 0;
+  let updated = 0;
   for (const [id, name, category, detail, price, stock, emoji, image_url] of demoProducts) {
     const ref = db.collection('products').doc(id);
     const existing = await ref.get();
-    if (existing.exists) continue;
-    await ref.create({
-      name, category, detail, price, stock, emoji, image_url,
-      stockQuantity: id === 'moong' ? 12 : 100,
+    const stockQuantity = ({ rice: 80, nazir: 64, chinigura: 42, atta: 35, maida: 28, suji: 24, dal: 52, moong: 12, chola: 31, anchor: 45, oil: 38, mustard: 18, ghee: 9, sunflower: 16, potato: 95, onion: 72, garlic: 22, ginger: 19, turmeric: 27, chili: 25, coriander: 21, cumin: 14, salt: 110, sugar: 48 })[id] ?? 20;
+    const data = {
+      name, category, detail, price, emoji, image_url,
+      stockQuantity,
+      stock: stockQuantity <= 15 ? 'Low stock' : 'In stock',
       active: true,
       demo: true,
-      createdAt: new Date(),
+      demoData: true,
+      stockSource: 'Simulated opening stock for portfolio demonstration',
+      qualityStatus: 'Pending physical inspection — sample product data',
+      qualityNote: 'This is demonstration data. No physical batch inspection has been recorded.',
+      reorderPoint: 15,
+      createdAt: existing.exists ? (existing.data().createdAt || new Date()) : new Date(),
       updatedAt: new Date()
-    });
-    created += 1;
+    };
+    if (existing.exists) {
+      await ref.set(data, { merge: true });
+      updated += 1;
+    } else {
+      await ref.create(data);
+      created += 1;
+    }
   }
-  console.log(`Created ${created} demo products; existing products were left unchanged.`);
+  console.log(`Demo catalogue refreshed: ${created} created, ${updated} updated. Quantities are simulated; quality is pending physical inspection.`);
 }
 
 seed().catch(error => {

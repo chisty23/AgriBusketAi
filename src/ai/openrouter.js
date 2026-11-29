@@ -62,4 +62,35 @@ async function classifyBusinessQuestion(text, options) {
   return localIntent(text);
 }
 
-module.exports = { classifyBusinessQuestion, localIntent };
+async function generateBusinessAnswer(question, intent, data, options = {}) {
+  const apiKey = options.apiKey;
+  const models = options.models || [];
+  if (!apiKey || !models.length) return null;
+  const bangla = /[\\u0980-\\u09FF]/.test(question);
+  const facts = JSON.stringify({ intent, data });
+  for (const model of models) {
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json', 'X-Title': 'AgriBasket Business Assistant' },
+        signal: AbortSignal.timeout(options.timeoutMs || 18000),
+        body: JSON.stringify({
+          model, temperature: 0.35, max_tokens: 650,
+          messages: [
+            { role: 'system', content: 'You are AgriBasket’s helpful operations assistant. Reply like a knowledgeable colleague: natural, clear, direct, and conversational. Use the user’s language; answer Bangla questions in Bangla. Use only supplied Firestore facts for business numbers, stock, sales, dates, and operational claims. Never invent missing values, physical stock, quality inspections, supplier details, or completed actions. If data is missing or marked demo/sample, say so plainly. Explain what figures mean and suggest one practical next step when useful. Do not mention internal intent labels or raw JSON.' },
+            { role: 'user', content: 'Question: ' + question + '\\n\\nVerified business context (the only source of business facts): ' + facts + '\\n\\nAnswer naturally in ' + (bangla ? 'Bangla' : 'English') + '.' }
+          ]
+        })
+      });
+      if (!response.ok) continue;
+      const result = await response.json();
+      const answer = result.choices && result.choices[0] && result.choices[0].message && result.choices[0].message.content;
+      if (typeof answer === 'string' && answer.trim()) return answer.trim();
+    } catch (error) {
+      if (error.name !== 'AbortError' && error.name !== 'TimeoutError') console.warn('OpenRouter answer generation failed for model ' + model + '.');
+    }
+  }
+  return null;
+}
+
+module.exports = { classifyBusinessQuestion, generateBusinessAnswer, localIntent };
