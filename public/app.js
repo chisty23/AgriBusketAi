@@ -2419,6 +2419,27 @@ async function saveProductEdit(event, id) {
   }
 }
 
+async function reactivateProduct(id) {
+  const product = products.find(item => item.id === id);
+  if (!product || !Number.isSafeInteger(product.stockQuantity) || product.stockQuantity <= 0) {
+    return notify('Record a positive verified stock count before reactivating this product.');
+  }
+  if (!confirm('Make this product available to customers again?')) return;
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/products/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: true, stock: 'In stock' })
+    });
+    await readApiResponse(response);
+    await loadProductsFromMySQL();
+    notify('Product reactivated.');
+    renderProcurement();
+  } catch (err) {
+    notify(`Product could not be reactivated: ${err.message}`);
+  }
+}
+
 async function deleteProduct(id) {
   if (!window.confirm('Mark this product unavailable? Existing order history will remain.')) return;
   try {
@@ -2635,7 +2656,9 @@ function renderProcurement() {
             <td>${money(product.price)}</td><td>${Number.isSafeInteger(product.stockQuantity) ? product.stockQuantity : 'Unverified'} <small class="detail">${escapeHtml(product.stock || (Number.isSafeInteger(product.stockQuantity) ? (product.stockQuantity === 0 ? 'Unavailable' : 'In stock') : 'Unknown'))}</small></td>
             <td><span class="tag ${product.active === false ? 'warn' : 'ok'}">${product.active === false ? 'Inactive' : 'Active'}</span></td>
             <td><button class="outline" onclick="editProduct('${escapeHtml(product.id)}')">Edit</button>
-              <button class="outline" ${product.active === false ? 'disabled' : ''} onclick="deleteProduct('${escapeHtml(product.id)}')">Mark unavailable</button></td>
+              ${product.active === false
+                ? `<button class="outline" ${Number.isSafeInteger(product.stockQuantity) && product.stockQuantity > 0 ? '' : 'disabled'} onclick="reactivateProduct('${escapeHtml(product.id)}')">Reactivate</button>`
+                : `<button class="outline" onclick="deleteProduct('${escapeHtml(product.id)}')">Mark unavailable</button>`}</td>
           </tr>`).join('') || '<tr><td colspan="6">No product records.</td></tr>'}</tbody>
         </table>
       </div>
