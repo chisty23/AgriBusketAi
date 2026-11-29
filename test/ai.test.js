@@ -46,6 +46,11 @@ test('procurement requires known stock and rounds to procurement pack size', () 
   const result = recommendProcurement(forecasts, products, { safetyStock: 1, packSize: 5 });
   assert.equal(result[0].recommendedUnits, 10);
   assert.equal(result[0].status, 'requires_administrator_approval');
+  const sufficient = recommendProcurement([
+    { productId: 'salt', forecastUnits: 2, status: 'forecast' }
+  ], [{ id: 'salt', stockQuantity: 10 }]);
+  assert.equal(sufficient[0].recommendedUnits, 0);
+  assert.equal(sufficient[0].status, 'stock_sufficient');
   assert.equal(result[1].recommendedUnits, null);
   assert.equal(recommendProcurement([
     { productId: 'oil', forecastUnits: 8, status: 'forecast' }
