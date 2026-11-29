@@ -5,7 +5,7 @@ const { createHash } = require('crypto');
 const { auth, db, projectId } = require('./src/firebase');
 const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, listOrdersSince } = require('./src/repositories/firestore');
 const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
-const { restockedProduct, stockAfterReceipt } = require('./src/services/orderInventory');
+const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('./src/services/orderInventory');
 const { isAssignedCourier } = require('./src/services/deliveryAccess');
 const {
   aggregateOrderItems,
@@ -547,6 +547,7 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
       totalAmount,
       status: 'Received',
       cycleStatus: 'Active',
+      stockDeducted: true,
       items: orderItems,
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now()
@@ -603,10 +604,12 @@ app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncR
   let notFound = false;
   let invalidTransition = false;
   let assignmentRequired = false;
+  let stockRestoreFailed = false;
   await db.runTransaction(async transaction => {
     notFound = false;
     invalidTransition = false;
     assignmentRequired = false;
+    stockRestoreFailed = false;
     const orderSnapshot = await transaction.get(orderRef);
     if (!orderSnapshot.exists) {
       notFound = true;
@@ -626,20 +629,24 @@ app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncR
       assignmentRequired = true;
       return;
     }
-    let stockSnapshots = [];
     if (status === 'Cancelled') {
-      const items = orderSnapshot.data().items || [];
+      const orderData = orderSnapshot.data();
+      const items = orderData.items || [];
       const productRefs = [...new Set(items.map(item => item.productId).filter(Boolean))]
         .map(id => db.collection(collections.products).doc(id));
-      stockSnapshots = productRefs.length ? await transaction.getAll(...productRefs) : [];
-      const quantities = new Map();
-      for (const item of items) {
-        if (item.productId) quantities.set(item.productId, (quantities.get(item.productId) || 0) + Number(item.quantity || 0));
+      const stockSnapshots = productRefs.length ? await transaction.getAll(...productRefs) : [];
+      const productsById = new Map(stockSnapshots.map(snapshot => [
+        snapshot.id,
+        snapshot.exists ? snapshot.data() : null
+      ]));
+      const stockUpdates = stockRestorationUpdates(items, productsById, orderData.stockDeducted);
+      if (stockUpdates === null) {
+        stockRestoreFailed = true;
+        return;
       }
-      for (const productSnapshot of stockSnapshots) {
-        if (!productSnapshot.exists) continue;
-        const update = restockedProduct(productSnapshot.data(), quantities.get(productSnapshot.id) || 0);
-        if (update) transaction.update(productSnapshot.ref, { ...update, updatedAt: FieldValue.serverTimestamp() });
+      for (const item of stockUpdates) {
+        const productSnapshot = stockSnapshots.find(snapshot => snapshot.id === item.productId);
+        transaction.update(productSnapshot.ref, { ...item.update, updatedAt: FieldValue.serverTimestamp() });
       }
     }
     transaction.update(orderRef, { status, updatedAt: FieldValue.serverTimestamp() });
@@ -652,6 +659,7 @@ app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncR
   });
   if (notFound) return fail(res, 404, 'Order not found.');
   if (assignmentRequired) return fail(res, 409, 'Assign this delivery to a courier before dispatching the order.');
+  if (stockRestoreFailed) return fail(res, 409, 'Stock could not be safely restored. Reconcile the affected product stock before cancelling this order.');
   if (invalidTransition) return fail(res, 409, 'Order status transition is not allowed.');
   return res.json({ success: true, status });
 }));
