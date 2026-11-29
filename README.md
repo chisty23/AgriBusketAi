@@ -26,7 +26,7 @@ Firestore collections are `users/{uid}`, `products/{productId}`, `orders/{orderI
 | Delivery updates | Operations assigns a courier; courier sees assigned stops only | Assignment is checked on reads and status updates; only dispatched assigned stops can be completed | `deliveries` and matching `orders` | Partially implemented | Existing unassigned stops need assignment. Coordinates, proof-of-delivery, and optimized routing are not implemented. |
 | Sales reports/export | Report and CSV download | Delivered-order aggregates, limited to 1,000 recent orders | `orders` and `products` | Partially implemented | Validate against production data; larger reporting needs paginated/aggregated reporting. |
 | Forecasting | Procurement view | Four-week mean/ceiling forecast; requires activity in at least two weeks | Recent orders | Partially implemented | No forecast is returned when history is insufficient; not statistically validated for seasonality. |
-| Inventory/spoilage | Risk panel | Low-stock detection and 14-day expiry checks | Numeric product stock; optional `stockLots` | Partially implemented | No spoilage estimate without actual lot quantities and expiry dates. |
+| Inventory/spoilage | Risk panel | Low-stock detection and 14-day expiry checks | Numeric product stock; optional `stockLots` | Partially implemented | Lot expiry analysis reads optional `stockLots`, but no supported receipt-to-lot workflow or FIFO depletion/restoration exists. Do not treat lot quantities as current on-hand stock until those workflows are implemented. |
 | Personalized basket | Budget-based suggestions | Purchase-history-ranked deterministic basket, budget capped | Customer orders and products | Partially implemented | No explicit dietary/preferences profile or nutrition constraints. |
 | Bangla/English business assistant | Admin question form | Authorized data retrieval; deterministic answers; optional model classification with local fallback | Firestore business records | Partially implemented | Only supported intents are answered; results are limited by the source data. OpenRouter is not required for local intent fallback. |
 | File uploads | None found | None | Firebase Storage not required | Missing | Add only if product/customer upload functionality is requested. |
@@ -43,14 +43,22 @@ Firestore collections are `users/{uid}`, `products/{productId}`, `orders/{orderI
 
 ## Recent code review fixes
 
-The `audit-fixes-2026-11` branch contains these targeted changes:
+The `ux-and-product-management-fixes` branch contains these targeted changes:
 
 - Firebase Hosting now rewrites `/api/**` to the documented Cloud Run service `agribasket-api` in `us-central1`.
 - The browser uses same-origin `/api` requests when hosted, avoiding the old hardcoded Render API URL.
-- Inventory risk analysis now reports already-expired stock lots as `expired`, instead of silently omitting them.
-- Personalized basket suggestions now exclude inactive or zero-stock products and cap suggested quantities at recorded stock.
-- Regression tests cover expired lots and stock-limited recommendations.
-- Demand forecasting now counts delivered orders only, avoiding inflated demand from orders that are still being prepared or dispatched.
+- Inventory risk analysis reports already-expired lots, reads Firestore Timestamp expiry values, recognizes both camelCase and snake_case expiry fields, and includes zero-stock products in its low-stock alerts.
+- The Operations inventory panel identifies the affected products and distinguishes out-of-stock from low-stock records.
+- Personalized basket suggestions use completed purchases only, exclude inactive or zero-stock products, and cap suggested quantities at recorded stock.
+- Demand forecasting counts delivered orders only and checks history separately for each product before returning a forecast.
+- Procurement pack sizes, safety stock, and minimum/maximum quantities must be whole numbers.
+- Customer registration and profile updates accept only the subscription plans, schedules, and delivery areas offered by the interface.
+- Product details can be edited without inventing an unverified stock count; the editor uses a mobile-friendly form.
+- A stale or unavailable product in a customer's basket is identified and must be removed or corrected before checkout.
+- Courier failure reports use an in-app reason form instead of a browser prompt; failed delivery retries do not deduct stock again.
+- Delivery stops are grouped by their recorded delivery area, not an inferred Route A/Route B label.
+- If courier choices fail to load, Operations can still see the delivery stops.
+- Only the assigned courier can complete a dispatched delivery; the linked order and delivery status are updated together.
 - Basket and procurement recommendations reject malformed stock counts instead of treating fractional or negative counts as unlimited stock.
 - Stock receipt inputs require a non-empty supplier and safe integer quantities; malformed existing stock counts are rejected.
 - Cancellation restocking avoids writing totals outside JavaScript's safe integer range.
