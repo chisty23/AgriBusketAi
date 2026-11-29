@@ -869,6 +869,7 @@ function changeQty(id, delta) {
   basket[id] = Math.max(0, (basket[id] || 0) + delta);
   if (!basket[id]) delete basket[id];
   orderIdempotencyKey = null;
+  paintNav();
   renderCatalogue();
 }
 
@@ -883,6 +884,7 @@ function addItem(id) {
   basket[id] = (basket[id] || 0) + 1;
   orderIdempotencyKey = null;
   paintNav();
+  renderCatalogue();
   notify(product.name + ' added to basket');
 }
 
