@@ -4,7 +4,7 @@ const { calculateOrderItems, validOrderItems } = require('../src/services/orders
 const { isAssignedCourier, isActiveCourierProfile, validateDeliveryAssignment, validateDeliveryCompletion, deliveryOutcomeNote } = require('../src/services/deliveryAccess');
 const { canDeleteAccount } = require('../src/services/accountDeletion');
 const { isAuthorizedProfile } = require('../src/services/profileAccess');
-const { periodSales } = require('../src/services/sales');
+const { fulfilledProductUnits, periodSales } = require('../src/services/sales');
 
 test('orders reject products without a verified stock quantity', () => {
   const products = new Map([['rice', { name: 'Rice', price: 100 }]]);
@@ -142,4 +142,22 @@ test('sales reports include Firestore Timestamp values in the selected period', 
     { status: 'Failed', createdAt: timestamp(recent), totalAmount: 500 }
   ], 28, now);
   assert.deepEqual(result, { days: 28, orders: 2, revenue: 200 });
+});
+
+
+test('sales totals ignore malformed product quantities and normalize product identifiers', () => {
+  const result = fulfilledProductUnits([
+    { status: 'Delivered', items: [
+      { productId: ' rice ', quantity: 2 },
+      { product_id: 'rice', quantity: 3 },
+      { productId: 'rice', quantity: '100' },
+      { productId: 'rice', quantity: -4 },
+      { productId: 'rice', quantity: 1.5 },
+      { productId: '', quantity: 10 },
+      { productId: 'beans', quantity: 0 }
+    ] },
+    { status: 'Failed', items: [{ productId: 'rice', quantity: 50 }] },
+    { status: 'Delivered', items: null }
+  ]);
+  assert.deepEqual(result, [{ productId: 'rice', units: 5 }]);
 });
