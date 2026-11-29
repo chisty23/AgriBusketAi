@@ -859,9 +859,13 @@ function setCategory(c) {
   renderCatalogue();
 }
 
+function hasVerifiedStock(product) {
+  return Number.isSafeInteger(product?.stockQuantity) && product.stockQuantity >= 0;
+}
+
 function changeQty(id, delta) {
   const p = products.find(x => x.id === id);
-  if (!p || p.stock === 'Unavailable') return;
+  if (!p || p.stock === 'Unavailable' || !hasVerifiedStock(p) || p.stockQuantity === 0) return;
   if (delta > 0 && Number.isFinite(p.stockQuantity) && (basket[id] || 0) >= p.stockQuantity) {
     return notify('Requested quantity exceeds available stock.');
   }
@@ -873,7 +877,9 @@ function changeQty(id, delta) {
 
 function addItem(id) {
   const product = products.find(p => p.id === id);
-  if (!product || product.stock === 'Unavailable') return notify('This product is unavailable.');
+  if (!product || product.stock === 'Unavailable' || !hasVerifiedStock(product) || product.stockQuantity === 0) {
+    return notify('This product is unavailable until the store verifies its stock.');
+  }
   if (Number.isFinite(product.stockQuantity) && (basket[id] || 0) >= product.stockQuantity) {
     return notify('Requested quantity exceeds available stock.');
   }
@@ -884,6 +890,11 @@ function addItem(id) {
 }
 
 function basketQty(id, delta) {
+  const product = products.find(item => item.id === id);
+  if (delta > 0 && (!hasVerifiedStock(product) || product.stockQuantity === 0
+      || (basket[id] || 0) >= product.stockQuantity)) {
+    return notify('Requested quantity exceeds verified available stock.');
+  }
   basket[id] = Math.max(0, (basket[id] || 0) + delta);
   if (!basket[id]) delete basket[id];
   orderIdempotencyKey = null;
@@ -929,7 +940,9 @@ function renderCatalogue() {
 
 function productCard(p) {
   const q = basket[p.id] || 1;
-  const none = p.stock === 'Unavailable';
+  const verifiedStock = hasVerifiedStock(p);
+  const none = p.stock === 'Unavailable' || !verifiedStock || p.stockQuantity === 0;
+  const stockLabel = !verifiedStock ? 'Stock not verified' : p.stockQuantity === 0 ? 'Out of stock' : p.stock;
   const imgUrl = p.image_url || '';
 
   return `
@@ -941,7 +954,7 @@ function productCard(p) {
       </div>
       <div class="product-top">
         <span class="category">${escapeHtml(p.category)}</span>
-        <span class="stock ${p.stock === 'In stock' ? 'good' : p.stock === 'Low stock' ? 'low' : 'none'}">${escapeHtml(p.stock)}</span>
+        <span class="stock ${!verifiedStock || p.stockQuantity === 0 || p.stock === 'Unavailable' ? 'none' : p.stock === 'Low stock' ? 'low' : 'good'}">${escapeHtml(stockLabel)}</span>
       </div>
       <h3>${escapeHtml(p.name)}</h3>
       <div class="detail">${escapeHtml(p.detail)}</div>
@@ -952,7 +965,7 @@ function productCard(p) {
           <span>${q}</span>
           <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',1)">+</button>
         </div>
-        <button class="primary" ${none ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? 'Unavailable' : 'Add'}</button>
+        <button class="primary" ${none ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : 'Add'}</button>
       </div>
     </article>
   `;
