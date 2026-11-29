@@ -241,6 +241,9 @@ function localConversationalFallback(question) {
 
   const canned = smallTalkReply(question);
   if (canned) return canned.answer;
+  // Common Banglish greetings and casual check-ins should work even when the model is unavailable.
+  if (/^(?:kire|ki re|are|oi|hey)$/.test(value)) return 'Ei to, achi! Bolo, ki khobor?';
+  if (/^(?:ki obostha|ki obosta|ki obostha re|ki khobor|ki khbr|kemon achis|kemon acho|kmn acho)$/.test(value)) return 'Bhalo achi! Tomar ki khobor?';
   if (/^(?:কিরে|কি রে|ওই|এই যে|হেই)$/.test(value)) return 'এই তো, আছি! বলো, কী খবর?';
   if (/^(?:কী খবর|কি খবর|কেমন আছিস|কেমন আছো)$/.test(value)) return 'ভালো আছি! তোর কী খবর?';
   if (/^(?:কি করছিস|কী করছিস|কি করছো|কী করছো)$/.test(value)) return 'তোমার সঙ্গেই কথা বলছি! কী নিয়ে কথা বলবে?';
