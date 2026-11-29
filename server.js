@@ -22,7 +22,7 @@ const { recommendProcurement } = require('./src/ai/procurement');
 const { analyzeInventory } = require('./src/ai/inventory');
 const { recommendBasket } = require('./src/ai/recommendations');
 const { groupDeliveriesByArea } = require('./src/ai/delivery');
-const { classifyBusinessQuestion, generateBusinessAnswer } = require('./src/ai/openrouter');
+const { classifyBusinessQuestion, generateBusinessAnswer, isSimpleGreeting } = require('./src/ai/openrouter');
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
@@ -1088,6 +1088,24 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
       && typeof message.content === 'string' && message.content.trim())
       .slice(-12).map(message => ({ role: message.role, content: message.content.trim().slice(0, 2000) }))
     : [];
+  const bangla = Array.from(question).some(character => {
+    const code = character.codePointAt(0);
+    return code >= 0x0980 && code <= 0x09FF;
+  });
+  // Handle standalone greetings before AI intent classification so "hi" can
+  // never be mistaken for a request for a sales or inventory report.
+  if (isSimpleGreeting(question)) {
+    return res.json({
+      success: true,
+      answer: bangla
+        ? 'হ্যালো! AgriBasket-এ স্বাগতম। কীভাবে সাহায্য করতে পারি?'
+        : 'Hi! Welcome to AgriBasket. How can I help you today?',
+      aiGenerated: false,
+      groundedData: null,
+      intent: 'conversation',
+      language: bangla ? 'bn' : 'en'
+    });
+  }
   const contextForIntent = [...history.filter(message => message.role === 'user').map(message => message.content), question.trim()].join(' ');
   const models = (process.env.OPENROUTER_MODELS || 'openai/gpt-4o-mini').split(',').map(model => model.trim()).filter(Boolean);
   const intent = await classifyBusinessQuestion(contextForIntent, {
@@ -1095,10 +1113,6 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
     models
   });
   const result = await assistantFacts(intent);
-  const bangla = Array.from(question).some(character => {
-    const code = character.codePointAt(0);
-    return code >= 0x0980 && code <= 0x09FF;
-  });
   const groundedData = clean(result.data);
   const generatedAnswer = await generateBusinessAnswer(question.trim(), result.intent, groundedData, {
     apiKey: process.env.OPENROUTER_API_KEY,
