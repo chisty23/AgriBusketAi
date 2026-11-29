@@ -22,7 +22,7 @@ function localIntent(text) {
 function isSimpleGreeting(text) {
   const value = String(text || '').trim().toLowerCase()
     .replace(/[.!?,،؟。]+$/g, '')
-    .replace(/\\s+/g, ' ');
+    .replace(/\s+/g, ' ');
   return /^(?:hi|hello|hey|hiya|howdy|good morning|good afternoon|good evening|assalamu alaikum|salam|হাই|হ্যালো|আসসালামু আলাইকুম|সালাম)(?: there)?$/.test(value);
 }
 
