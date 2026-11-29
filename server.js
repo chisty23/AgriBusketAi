@@ -757,8 +757,9 @@ app.put('/api/deliveries/:id/assignment', requireAuth, requireRole('operations')
       failure = { status: 404, message: 'Delivery not found.' };
       return;
     }
-    if (snapshot.data().status !== 'Queued') {
-      failure = { status: 409, message: 'A courier can only be assigned before dispatch.' };
+    const delivery = snapshot.data();
+    if (!['Queued', 'Dispatched'].includes(delivery.status) || delivery.assignedCourierUid) {
+      failure = { status: 409, message: 'Only unassigned queued or legacy dispatched deliveries can be assigned.' };
       return;
     }
     transaction.update(ref, {
