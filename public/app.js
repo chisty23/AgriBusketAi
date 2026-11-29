@@ -1958,6 +1958,22 @@ async function loadDeliveriesFromMySQL() {
   }
 }
 
+async function retryFailedDelivery(id) {
+  if (!confirm('Requeue this failed order for another delivery attempt? Stock will not be deducted again.')) return;
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/deliveries/${encodeURIComponent(id)}/retry`, {
+      method: 'POST'
+    });
+    await readApiResponse(response);
+    notify('Delivery requeued. Assign a courier before dispatching it again.');
+    await Promise.all([loadDeliveriesFromMySQL(), loadOrdersForOperations()]);
+    renderDeliveries();
+    renderProcurement();
+  } catch (err) {
+    notify(`Could not retry delivery: ${err.message}`);
+  }
+}
+
 async function assignDeliveryStop(id) {
   const select = document.getElementById(`delivery-courier-${id}`);
   const courierUid = select?.value;
@@ -2485,6 +2501,13 @@ function renderDeliveries() {
     let actionsHtml = '';
     if (r.status === 'Delivered') {
       actionsHtml = `<span class="tag ok" style="font-size:11px;padding:3px 8px;font-weight:700">✓ Delivered</span>`;
+    } else if (r.status === 'Failed' && currentUser.role === 'operations') {
+      actionsHtml = `
+        <div style="display:grid;gap:5px;min-width:170px">
+          <span class="tag warn" style="font-size:11px">⚠ Failed: ${escapeHtml(r.outcomeNote || "No reason recorded.")}</span>
+          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="retryFailedDelivery('${escapeHtml(r.id)}')">Requeue for another attempt</button>
+        </div>
+      `;
     } else if (r.status === 'Failed') {
       actionsHtml = `<span class="tag warn" style="font-size:11px;padding:3px 8px;font-weight:700">⚠ Failed</span>`;
     } else if (currentUser.role === 'delivery' && r.status === 'Dispatched') {
