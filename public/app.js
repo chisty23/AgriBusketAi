@@ -774,7 +774,7 @@ function getNavLinks() {
 
   if (currentRole === 'operations') {
     return [
-      ['procurement', 'Procurement Hub'],
+      ['procurement', 'Operations Dashboard'],
       ['deliveries', 'Delivery Operations'],
       ['sales', 'Sales Reports'],
       ['account', 'Manager Profile']
@@ -2451,9 +2451,9 @@ function renderProcurement() {
   const suggestedPurchases = procurementNeeds.filter(item => Number(item.recommendedUnits) > 0);
 
   app.innerHTML = `
-    <div class="eyebrow">Operator workspace · order-cycle planning</div>
-    <h1 class="page-title">Procurement Hub</h1>
-    <p class="subhead">Operational data and purchase recommendations from Firestore-backed services.</p>
+    <div class="eyebrow">Operations workspace · orders, inventory and procurement</div>
+    <h1 class="page-title">Operations Dashboard</h1>
+    <p class="subhead">Manage customer orders, product stock, procurement and delivery handoffs.</p>
     
     <div class="dashboard-grid">
       ${[['Orders', String(orderList.length), 'loaded from Firestore'], ['Suggested SKUs', String(suggestedPurchases.length), 'with known stock and forecast'], ['Unknown stock', String(procurementNeeds.filter(item => item.status === 'stock_quantity_unavailable').length), 'numeric stock not recorded'], ['Deliveries', String(liveDeliveries.length), 'current records']].map(x => `
@@ -2696,8 +2696,8 @@ function renderDeliveries() {
   };
 
   app.innerHTML = `
-    <div class="eyebrow">Delivery staff · dispatched courier stops</div>
-    <h1 class="page-title">My deliveries</h1>
+    <div class="eyebrow">${currentUser.role === 'operations' ? 'Operations workspace · courier assignments' : 'Delivery staff · assigned courier stops'}</div>
+    <h1 class="page-title">${currentUser.role === 'operations' ? 'Delivery Operations' : 'My deliveries'}</h1>
     <p class="subhead">${currentUser.role === 'operations' ? 'Assign each queued delivery to a courier before dispatch.' : 'Only deliveries assigned to your courier account are shown here.'} Delivery grouping is by area; route order is not optimized.</p>
     ${currentUser.role === 'operations' ? `<button class="outline" onclick="loadDeliveryGroups()">Group stops by area</button>` : ''}
     ${deliveryGroups ? `<div class="callout">${escapeHtml(deliveryGroups.limitation)} ${deliveryGroups.groups.map(group => `${escapeHtml(group.area)} (${group.deliveryIds.length})`).join(', ')}</div>` : ''}
