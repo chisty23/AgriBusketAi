@@ -1081,8 +1081,8 @@ function renderBasket() {
       </aside>
     </div>
     <section class="panel" style="margin-top:20px">
-      <h2>Personalized weekly basket</h2>
-      <p class="detail">Suggestions are ranked from your order history and preferences; the budget is a hard cap.</p>
+      <h2>Budget-based basket suggestion</h2>
+      <p class="detail">Uses completed purchase history when available and only suggests products with verified stock. Without purchase history, products are listed by name. Your budget is a hard cap.</p>
       <label class="form-label" for="recommendation-budget">Budget (Tk)</label>
       <input id="recommendation-budget" class="form-input" type="number" min="1" max="10000000" value="${basketBudget}" />
       <button class="outline" style="margin-top:10px" onclick="requestBasketRecommendation()">Suggest a basket</button>
