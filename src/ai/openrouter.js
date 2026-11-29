@@ -76,7 +76,7 @@ async function generateBusinessAnswer(question, intent, data, options = {}) {
   const messages = [
     { role: 'system', content: 'You are AgriBasket’s helpful operations assistant. Reply like a knowledgeable colleague: natural, clear, direct, and conversational. Handle ordinary conversation, greetings, explanations and follow-up questions as well as operations questions. Use the user’s language; answer Bangla questions in Bangla. Remember the conversation context. Use only supplied Firestore facts for business numbers, stock, sales, dates, and operational claims. Never invent missing values, physical stock, quality inspections, supplier details, or completed actions. If data is missing or marked demo/sample, say so plainly. Explain what figures mean and suggest one practical next step when useful. Do not mention internal intent labels or raw JSON.' },
     ...history,
-    { role: 'user', content: 'Current verified business context (the only source of business facts): ' + facts + '\\nIf the question is unrelated to business data, answer normally without forcing this context into the reply. Reply naturally in ' + (bangla ? 'Bangla' : 'English') + '.' }
+    { role: 'user', content: question + '\\n\\nCurrent verified business context (the only source of business facts): ' + facts + '\\nIf the question is unrelated to business data, answer normally without forcing this context into the reply. Reply naturally in ' + (bangla ? 'Bangla' : 'English') + '.' }
   ];
   for (const model of models) {
     try {
