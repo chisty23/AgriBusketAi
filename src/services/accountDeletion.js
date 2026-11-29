@@ -1,4 +1,4 @@
-const terminalOrderStatuses = new Set(['Delivered', 'Failed', 'Cancelled']);
+const terminalOrderStatuses = new Set(['Delivered', 'Cancelled']);
 const terminalDeliveryStatuses = new Set(['Delivered', 'Failed', 'Cancelled']);
 
 function canDeleteAccount(orders, deliveries) {
