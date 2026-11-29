@@ -426,7 +426,7 @@ app.put('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
   return res.json({ success: true, user: safeUser(req.auth.uid, updated) });
 }));
 
-app.delete('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
+app.delete('/api/profile/:id', requireAuth, requireRole('customer'), asyncRoute(async (req, res) => {
   if (req.params.id !== req.auth.uid) return fail(res, 403, 'You may only delete your own account.');
 
   const uid = req.auth.uid;
