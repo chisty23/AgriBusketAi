@@ -181,6 +181,15 @@ test('basket recommendations never suggest more than recorded stock', () => {
   assert.deepEqual(invalidStock.items, []);
 });
 
+test('inventory reads Firestore Timestamp expiry values', () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const result = analyzeInventory([], [
+    { id: 'timestamp-lot', productId: 'milk', expiryDate: { toDate: () => new Date('2026-11-30T12:00:00Z') }, quantity: 2 }
+  ], { now });
+  assert.equal(result.spoilageRisks.length, 1);
+  assert.equal(result.spoilageRisks[0].risk, 'medium');
+});
+
 test('inventory marks lots that expired earlier today as expired', () => {
   const now = new Date('2026-11-29T12:00:00Z');
   const result = analyzeInventory([], [
