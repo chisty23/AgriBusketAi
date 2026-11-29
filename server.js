@@ -284,11 +284,19 @@ function assistantAnswer(intent, data, bangla) {
   }
   if (intent === 'inventory_risks') {
     const risks = data.spoilageRisks;
-    if (!data.spoilageDataAvailable) return bangla ? 'মজুতের মেয়াদ/ব্যাচের তথ্য নেই; পচনঝুঁকি নির্ধারণ করা সম্ভব নয়।' : 'Expiry or lot data is unavailable, so spoilage risk cannot be estimated.';
-    if (!risks.length) return bangla ? 'রেকর্ড করা মেয়াদ অনুযায়ী ১৪ দিনের মধ্যে ঝুঁকিপূর্ণ কোনো ব্যাচ নেই।' : 'No recorded stock lots expire within the next 14 days.';
+    if (!data.spoilageDataAvailable) {
+      const missing = data.lotsMissingExpiry || 0;
+      return bangla
+        ? (missing ? `${missing}টি ব্যাচের মেয়াদের তারিখ নেই; পচনঝুঁকি নির্ধারণ করা সম্ভব নয়।` : 'মজুতের মেয়াদ/ব্যাচের তথ্য নেই; পচনঝুঁকি নির্ধারণ করা সম্ভব নয়।')
+        : (missing ? `${missing} stock lots have no expiry date, so spoilage risk cannot be estimated.` : 'Expiry or lot data is unavailable, so spoilage risk cannot be estimated.');
+    }
+    const coverageNote = data.lotsMissingExpiry
+      ? (bangla ? ` ${data.lotsMissingExpiry}টি ব্যাচের মেয়াদের তথ্য নেই; হিসাবটি অসম্পূর্ণ।` : ` ${data.lotsMissingExpiry} lots have no expiry date; this estimate is incomplete.`)
+      : '';
+    if (!risks.length) return (bangla ? 'রেকর্ড করা মেয়াদ অনুযায়ী ১৪ দিনের মধ্যে ঝুঁকিপূর্ণ কোনো ব্যাচ নেই।' : 'No recorded stock lots expire within the next 14 days.') + coverageNote;
     return bangla
-      ? `মেয়াদের ভিত্তিতে ঝুঁকিপূর্ণ ব্যাচ: ${risks.map(item => `${item.productId} (${item.daysUntilExpiry} দিন)`).join(', ')}।`
-      : `Lots with recorded expiry risk: ${risks.map(item => `${item.productId} (${item.daysUntilExpiry} days)`).join(', ')}.`;
+      ? `মেয়াদের ভিত্তিতে ঝুঁকিপূর্ণ ব্যাচ: ${risks.map(item => `${item.productId} (${item.daysUntilExpiry} দিন)`).join(', ')}।` + coverageNote
+      : `Lots with recorded expiry risk: ${risks.map(item => `${item.productId} (${item.daysUntilExpiry} days)`).join(', ')}.` + coverageNote;
   }
   if (intent === 'delivery_groups') {
     return data.length
