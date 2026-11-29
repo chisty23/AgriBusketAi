@@ -72,6 +72,7 @@ const { resolveProductStockUpdate } = require('../src/services/productStock');
 test('product stock labels cannot claim availability when numeric stock is zero', () => {
   assert.deepEqual(resolveProductStockUpdate({ stock: 'In stock' }), {});
   assert.deepEqual(resolveProductStockUpdate({ stock: 'Unverified' }), {});
+  assert.deepEqual(resolveProductStockUpdate({ stock: 'Unverified' }, 'Unavailable'), { stock: 'Unavailable' });
   assert.deepEqual(resolveProductStockUpdate({ stockQuantity: 5 }), { stock: 'In stock' });
   assert.deepEqual(resolveProductStockUpdate({ stockQuantity: 5, stock: 'Unavailable' }), {});
   assert.deepEqual(resolveProductStockUpdate({ stock: 'Unverified' }, undefined, 5), { stockQuantity: 5, stock: 'In stock' });
