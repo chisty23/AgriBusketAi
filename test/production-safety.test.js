@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { calculateOrderItems } = require('../src/services/orders');
+const { calculateOrderItems, validOrderItems } = require('../src/services/orders');
 const { isAssignedCourier, isActiveCourierProfile, validateDeliveryCompletion } = require('../src/services/deliveryAccess');
 const { canDeleteAccount } = require('../src/services/accountDeletion');
 const { isAuthorizedProfile } = require('../src/services/profileAccess');
