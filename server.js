@@ -507,9 +507,13 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
   const orderId = createHash('sha256').update(`${req.auth.uid}:${idempotencyKey}`).digest('hex');
   const orderRef = db.collection(collections.orders).doc(orderId);
   const deliveryRef = db.collection(collections.deliveries).doc(orderRef.id);
+  let replayedRequest = false;
   const order = await db.runTransaction(async transaction => {
     const existingOrder = await transaction.get(orderRef);
-    if (existingOrder.exists) return existingOrder.data();
+    if (existingOrder.exists) {
+      replayedRequest = true;
+      return existingOrder.data();
+    }
     const snapshots = await transaction.getAll(...productRefs);
     const productsById = new Map(snapshots.map(snapshot => [snapshot.id, snapshot.exists ? snapshot.data() : null]));
     const orderItems = calculateOrderItems(quantities, productsById);
@@ -559,7 +563,7 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
     }
     return data;
   });
-  return res.status(201).json({ success: true, order: clean(order) });
+  return res.status(replayedRequest ? 200 : 201).json({ success: true, order: clean(order) });
 }));
 
 app.get('/api/orders', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
@@ -580,9 +584,11 @@ app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncR
   const orderRef = db.collection(collections.orders).doc(req.params.id);
   let notFound = false;
   let invalidTransition = false;
+  let assignmentRequired = false;
   await db.runTransaction(async transaction => {
     notFound = false;
     invalidTransition = false;
+    assignmentRequired = false;
     const orderSnapshot = await transaction.get(orderRef);
     if (!orderSnapshot.exists) {
       notFound = true;
@@ -599,7 +605,7 @@ app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncR
     }
     if (status === 'Dispatched'
         && (!deliverySnapshot || !deliverySnapshot.exists || !deliverySnapshot.data().assignedCourierUid)) {
-      invalidTransition = true;
+      assignmentRequired = true;
       return;
     }
     let stockSnapshots = [];
@@ -627,6 +633,7 @@ app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncR
     }
   });
   if (notFound) return fail(res, 404, 'Order not found.');
+  if (assignmentRequired) return fail(res, 409, 'Assign this delivery to a courier before dispatching the order.');
   if (invalidTransition) return fail(res, 409, 'Order status transition is not allowed.');
   return res.json({ success: true, status });
 }));
