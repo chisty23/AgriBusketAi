@@ -2367,13 +2367,42 @@ async function deleteProduct(id) {
   }
 }
 
-async function updateDeliveryStop(id, newStatus) {
-  const outcomeNote = newStatus === 'Failed'
-    ? window.prompt('Enter the reason this delivery failed (required):')
-    : '';
-  if (outcomeNote === null) return;
+function showDeliveryFailureDialog(id) {
+  closeDeliveryFailureDialog();
+  app.insertAdjacentHTML('beforeend', `
+    <div id="delivery-failure-modal" role="dialog" aria-modal="true" aria-labelledby="delivery-failure-title"
+      style="position:fixed;inset:0;z-index:60;background:rgba(15,30,20,.58);display:grid;place-items:center;padding:16px;overflow:auto">
+      <section class="panel" style="width:min(480px,100%);box-shadow:0 20px 60px rgba(0,0,0,.22)">
+        <div class="panel-head">
+          <div><h2 id="delivery-failure-title">Report failed delivery</h2><span class="detail">Add a short reason so Operations can follow up.</span></div>
+          <button type="button" class="outline" aria-label="Close" onclick="closeDeliveryFailureDialog()">✕</button>
+        </div>
+        <label class="form-label" for="delivery-failure-reason">Reason *</label>
+        <textarea id="delivery-failure-reason" class="form-input" rows="4" maxlength="255" placeholder="For example: customer unavailable at the address"></textarea>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;flex-wrap:wrap">
+          <button type="button" class="outline" onclick="closeDeliveryFailureDialog()">Cancel</button>
+          <button type="button" class="primary" onclick="submitDeliveryFailure('${escapeHtml(id)}')">Submit failure report</button>
+        </div>
+      </section>
+    </div>
+  `);
+  document.getElementById('delivery-failure-reason')?.focus();
+}
+
+function closeDeliveryFailureDialog() {
+  document.getElementById('delivery-failure-modal')?.remove();
+}
+
+async function submitDeliveryFailure(id) {
+  const reason = document.getElementById('delivery-failure-reason')?.value.trim() || '';
+  if (!reason) return notify('Enter a failure reason before updating the stop.');
+  closeDeliveryFailureDialog();
+  await updateDeliveryStop(id, 'Failed', reason);
+}
+
+async function updateDeliveryStop(id, newStatus, outcomeNote = '') {
   if (newStatus === 'Failed' && !outcomeNote.trim()) {
-    return notify('Enter a failure reason before updating the stop.');
+    return showDeliveryFailureDialog(id);
   }
   const stopObj = liveDeliveries.find(d => d.id === id);
   const previousStatus = stopObj?.status;
