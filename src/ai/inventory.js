@@ -1,3 +1,12 @@
+function lotExpiryDate(lot) {
+  const value = lot && (lot.expiryDate || lot.expiry_date);
+  if (!value) return null;
+  const date = value && typeof value.toDate === 'function'
+    ? value.toDate()
+    : value instanceof Date ? value : new Date(value);
+  return date instanceof Date && !Number.isNaN(date.getTime()) ? date : null;
+}
+
 function analyzeInventory(products, stockLots, options) {
   const now = options && options.now ? new Date(options.now) : new Date();
   const lowStock = products
@@ -15,9 +24,8 @@ function analyzeInventory(products, stockLots, options) {
     }));
 
   const spoilageRisks = (stockLots || []).flatMap(lot => {
-    const expiryValue = lot.expiryDate || lot.expiry_date;
-    const expiry = expiryValue && (typeof expiryValue.toDate === 'function' ? expiryValue.toDate() : new Date(expiryValue));
-    if (!(expiry instanceof Date) || Number.isNaN(expiry.getTime())) return [];
+    const expiry = lotExpiryDate(lot);
+    if (!expiry) return [];
     const millisecondsUntilExpiry = expiry.getTime() - now.getTime();
     const daysUntilExpiry = Math.ceil(millisecondsUntilExpiry / 86400000);
     if (daysUntilExpiry > 14) return [];
@@ -31,7 +39,7 @@ function analyzeInventory(products, stockLots, options) {
   });
 
   const lots = stockLots || [];
-  const lotsWithExpiry = lots.filter(lot => lot.expiryDate || lot.expiry_date).length;
+  const lotsWithExpiry = lots.filter(lot => lotExpiryDate(lot)).length;
   return {
     lowStock,
     spoilageRisks,
