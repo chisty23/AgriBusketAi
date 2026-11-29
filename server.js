@@ -537,8 +537,8 @@ app.put('/api/products/:id', requireAuth, requireRole('operations'), asyncRoute(
     return fail(res, 400, 'Stock must be In stock, Low stock, or Unavailable.');
   }
   if (req.body.price !== undefined) {
-    if (!Number.isFinite(Number(req.body.price)) || Number(req.body.price) <= 0) {
-      return fail(res, 400, 'Price must be a positive number.');
+    if (!Number.isFinite(Number(req.body.price)) || Number(req.body.price) <= 0 || Number(req.body.price) > 10000000) {
+      return fail(res, 400, 'Price must be a positive number no greater than 10,000,000.');
     }
     update.price = Number(req.body.price);
   }
