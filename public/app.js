@@ -140,6 +140,7 @@ const money = n => 'Tk ' + Number(n).toLocaleString('en-BD');
 function basketItemProblem(product, quantity) {
   if (!product) return 'This product is no longer available in the catalogue.';
   if (product.active === false || product.stock === 'Unavailable') return 'This product is currently unavailable.';
+  if (!Number.isFinite(Number(product.price)) || Number(product.price) <= 0) return 'This product has an invalid price. Contact the store.';
   if (!hasVerifiedStock(product)) return 'The store has not verified this product’s stock.';
   if (quantity > product.stockQuantity) return `Only ${product.stockQuantity} unit(s) remain. Reduce the quantity.`;
   return '';
@@ -996,7 +997,7 @@ function productCard(p) {
 }
 
 function renderBasket() {
-  if (!subtotal()) {
+  if (!Object.keys(basket).length) {
     app.innerHTML = `
       <div class="eyebrow">Your next delivery starts here</div>
       <h1 class="page-title">Basket</h1>
