@@ -58,6 +58,8 @@ test('inactive and non-delivery accounts cannot receive courier assignments', ()
 const { resolveProductStockUpdate } = require('../src/services/productStock');
 
 test('product stock labels cannot claim availability when numeric stock is zero', () => {
+  assert.deepEqual(resolveProductStockUpdate({ stock: 'In stock' }), {});
+  assert.deepEqual(resolveProductStockUpdate({ stock: 'Unverified' }), {});
   assert.equal(resolveProductStockUpdate({ stockQuantity: 0, stock: 'Unavailable' }, 'In stock'), null);
   assert.equal(resolveProductStockUpdate({ stockQuantity: 0, stock: 'Unavailable' }, 'Low stock'), null);
   assert.deepEqual(resolveProductStockUpdate({ stockQuantity: 0, stock: 'Unavailable' }), { stock: 'Unavailable' });
