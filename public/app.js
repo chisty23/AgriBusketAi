@@ -914,7 +914,8 @@ function setSchedule(s) {
 
 function renderCatalogue() {
   const cats = ['All', 'Rice and grains', 'Pulses', 'Oil', 'Produce', 'Spices'];
-  const list = products.filter(p => 
+  const list = products.filter(p =>
+    p.active !== false &&
     (category === 'All' || p.category === category) &&
     (`${p.name} ${p.category} ${p.detail}`.toLowerCase().includes(query.toLowerCase()))
   );
