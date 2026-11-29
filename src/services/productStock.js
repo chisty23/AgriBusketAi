@@ -10,7 +10,8 @@ function resolveProductStockUpdate(currentProduct, requestedStock, requestedQuan
   if (requestedQuantity !== undefined) update.stockQuantity = quantity;
   if (quantity === 0) update.stock = 'Unavailable';
   else if (requestedStock !== undefined) update.stock = requestedStock;
-  else if (quantity > 0 && !['In stock', 'Low stock'].includes(currentProduct.stock)) update.stock = 'In stock';
+  else if (requestedQuantity !== undefined && currentProduct.stock === 'Unavailable') update.stock = 'In stock';
+  else if (quantity > 0 && !['In stock', 'Low stock', 'Unavailable'].includes(currentProduct.stock)) update.stock = 'In stock';
   return update;
 }
 module.exports = { resolveProductStockUpdate };
