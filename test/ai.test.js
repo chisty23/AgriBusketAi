@@ -523,6 +523,9 @@ test('local conversation fallback handles simple Bangla chat and arithmetic duri
   const { localConversationalFallback } = require('../src/ai/openrouter');
   assert.equal(localConversationalFallback('2+3=?'), '5');
   assert.equal(localConversationalFallback('কিরে'), 'এই তো, আছি! বলো, কী খবর?');
+  assert.equal(localConversationalFallback('kire'), 'Ei to, achi! Bolo, ki khobor?');
+  assert.equal(localConversationalFallback('ki obostha'), 'Bhalo achi! Tomar ki khobor?');
+  assert.equal(localConversationalFallback('ki obosta'), 'Bhalo achi! Tomar ki khobor?');
   assert.match(localConversationalFallback('তোমার কি খবর'), /আমি ভালো আছি/);
   assert.equal(localConversationalFallback('What is the capital of Japan?'), null);
 });
