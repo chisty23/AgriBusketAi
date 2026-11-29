@@ -2446,7 +2446,7 @@ async function reactivateProduct(id) {
     const response = await apiFetch(`${API_BASE_URL}/api/products/${encodeURIComponent(id)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ active: true, stock: 'In stock' })
+      body: JSON.stringify({ active: true, stock: product.stock === 'Low stock' ? 'Low stock' : 'In stock' })
     });
     await readApiResponse(response);
     await loadProductsFromMySQL();
