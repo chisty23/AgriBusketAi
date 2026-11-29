@@ -8,8 +8,9 @@ function analyzeInventory(products, stockLots, options) {
     .map(product => ({ productId: product.id, stock: product.stockQuantity ?? null }));
 
   const spoilageRisks = (stockLots || []).flatMap(lot => {
-    const expiry = lot.expiryDate && new Date(lot.expiryDate);
-    if (!expiry || Number.isNaN(expiry.getTime())) return [];
+    const expiryValue = lot.expiryDate || lot.expiry_date;
+    const expiry = expiryValue && (typeof expiryValue.toDate === 'function' ? expiryValue.toDate() : new Date(expiryValue));
+    if (!(expiry instanceof Date) || Number.isNaN(expiry.getTime())) return [];
     const millisecondsUntilExpiry = expiry.getTime() - now.getTime();
     const daysUntilExpiry = Math.ceil(millisecondsUntilExpiry / 86400000);
     if (daysUntilExpiry > 14) return [];
