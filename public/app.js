@@ -2753,7 +2753,7 @@ function exportSalesCSV() {
   const rows = [['Product', 'Units sold'], ...salesReport.rows.map(item => [item.name, item.units])];
   const csv = rows.map(row => row.map(value => {
     const raw = String(value);
-    const safe = /^[\\s\\u0000-\\u001f]*[=+\\-@]/.test(raw) ? `'${raw}` : raw;
+    const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(raw) ? `'${raw}` : raw;
     return `"${safe.replaceAll('"', '""')}"`;
   }).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
