@@ -127,6 +127,18 @@ async function readApiResponse(response) {
 // 2. HELPER UTILITIES & FORMATTERS
 // ----------------------------------------------------------------------------
 const money = n => 'Tk ' + Number(n).toLocaleString('en-BD');
+function basketItemProblem(product, quantity) {
+  if (!product) return 'This product is no longer available in the catalogue.';
+  if (product.active === false || product.stock === 'Unavailable') return 'This product is currently unavailable.';
+  if (!hasVerifiedStock(product)) return 'The store has not verified this product’s stock.';
+  if (quantity > product.stockQuantity) return `Only ${product.stockQuantity} unit(s) remain. Reduce the quantity.`;
+  return '';
+}
+
+const basketHasUnavailableItems = () => Object.entries(basket).some(([id, quantity]) =>
+  basketItemProblem(products.find(item => item.id === id), quantity)
+);
+
 const subtotal = () => Object.entries(basket).reduce((sum, [id, quantity]) => {
   const product = products.find(item => item.id === id);
   return sum + (product ? product.price * quantity : 0);
@@ -890,7 +902,8 @@ function addItem(id) {
 
 function basketQty(id, delta) {
   const product = products.find(item => item.id === id);
-  if (delta > 0 && (!hasVerifiedStock(product) || product.stockQuantity === 0
+  if (delta > 0 && (!product || product.active === false || product.stock === 'Unavailable'
+      || !hasVerifiedStock(product) || product.stockQuantity === 0
       || (basket[id] || 0) >= product.stockQuantity)) {
     return notify('Requested quantity exceeds verified available stock.');
   }
@@ -1002,19 +1015,27 @@ function renderBasket() {
         </div>
         ${Object.entries(basket).map(([id, q]) => {
           const p = products.find(x => x.id === id);
+          const problem = basketItemProblem(p, q);
+          if (!p) return `
+            <div class="line-item">
+              <div><strong class="item-name">Unavailable product</strong><span class="item-detail">${escapeHtml(problem)}</span></div>
+              <strong>${q} in basket</strong>
+              <button class="outline" onclick="basketQty('${id}',-${q})">Remove</button>
+            </div>`;
           return `
             <div class="line-item">
               <div style="display:flex;align-items:center;gap:14px">
-                ${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,0.06)" />` : `<div style="width:48px;height:48px;border-radius:10px;background:#eef4ee;display:grid;place-items:center;font-size:22px">${p.emoji}</div>`}
+                ${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,0.06)" />` : `<div style="width:48px;height:48px;border-radius:10px;background:#eef4ee;display:grid;place-items:center;font-size:22px">${escapeHtml(p.emoji || '🛒')}</div>`}
                 <div>
                   <span class="item-name">${escapeHtml(p.name)}</span>
-                  <span class="item-detail">${escapeHtml(p.detail)}</span>
+                  <span class="item-detail">${escapeHtml(p.detail || '')}</span>
+                  ${problem ? `<span class="item-detail" style="color:var(--red)">${escapeHtml(problem)}</span>` : ''}
                 </div>
               </div>
               <div class="stepper">
                 <button onclick="basketQty('${id}',-1)">−</button>
                 <strong>${q}</strong>
-                <button onclick="basketQty('${id}',1)">+</button>
+                <button onclick="basketQty('${id}',1)" ${problem ? 'disabled' : ''}>+</button>
               </div>
               <div class="item-price">
                 ${money(p.price * q)}
@@ -1040,7 +1061,8 @@ function renderBasket() {
         <h2>Order total</h2>
         <p class="detail">Delivery to ${escapeHtml(currentUser?.delivery_area || 'Mirpur 10')}</p>
         ${totalsMarkup()}
-        <button class="primary full" onclick="showPage('review')">Review order</button>
+        <button class="primary full" onclick="showPage('review')" ${basketHasUnavailableItems() ? 'disabled' : ''}>Review order</button>
+        ${basketHasUnavailableItems() ? '<p class="footnote" style="color:var(--red)">Remove or correct unavailable items before checkout.</p>' : ''}
         <p class="footnote">Pay on delivery. No card or wallet checkout in this prototype.</p>
       </aside>
     </div>
@@ -1074,6 +1096,10 @@ function totalsMarkup() {
 }
 
 function renderReview() {
+  if (basketHasUnavailableItems()) {
+    notify('Some basket items are unavailable or exceed verified stock. Please review your basket.');
+    return renderBasket();
+  }
   app.innerHTML = `
     <p class="crumb"><button class="outline" onclick="showPage('basket')">← Back to basket</button></p>
     <div class="eyebrow">One last check before we confirm</div>
@@ -1122,6 +1148,12 @@ async function confirmOrder() {
     return;
   }
 
+  if (!Object.keys(basket).length) return notify('Your basket is empty.');
+  if (basketHasUnavailableItems()) {
+    notify('Some basket items are unavailable or exceed verified stock. Please review your basket.');
+    showPage('basket');
+    return;
+  }
   const orderItems = Object.entries(basket).map(([id, q]) => {
     const p = products.find(x => x.id === id);
     return { id, name: p.name, detail: p.detail, quantity: q, price: p.price };
