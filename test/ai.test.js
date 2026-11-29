@@ -118,3 +118,27 @@ test('stock restocking requires reliable counts and does not reactivate removed 
   });
   assert.equal(restockedProduct({ stock: 'In stock' }, 3), null);
 });
+
+
+test('inventory marks already expired stock lots as expired risk', () => {
+  const now = new Date('2026-11-29T00:00:00Z');
+  const result = analyzeInventory([], [
+    { id: 'expired-lot', productId: 'milk', expiryDate: '2026-11-27T00:00:00Z', quantity: 4 }
+  ], { now });
+  assert.equal(result.spoilageRisks.length, 1);
+  assert.equal(result.spoilageRisks[0].risk, 'expired');
+  assert.equal(result.spoilageRisks[0].daysUntilExpiry, -2);
+});
+
+test('basket recommendations never suggest more than recorded stock', () => {
+  const result = recommendBasket([
+    { id: 'rice', price: 100, stockQuantity: 2 },
+    { id: 'dal', price: 50, stockQuantity: 0 },
+    { id: 'oil', price: 75, stockQuantity: 3, active: false }
+  ], [], 1000);
+  assert.deepEqual(result.items, [
+    { productId: 'rice', quantity: 2, unitPrice: 100 }
+  ]);
+  assert.equal(result.total, 200);
+  assert.ok(result.total <= 1000);
+});
