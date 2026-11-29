@@ -8,6 +8,7 @@ const { groupDeliveriesByArea } = require('../src/ai/delivery');
 const { localIntent } = require('../src/ai/openrouter');
 const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('../src/services/orderInventory');
 const { failedDeliveryRetryUpdates } = require('../src/services/deliveryAccess');
+const { parseExpiryDate } = require('../src/services/stockLots');
 const {
   aggregateOrderItems,
   calculateOrderItems,
@@ -79,6 +80,13 @@ test('procurement unit constraints must be whole numbers', () => {
   assert.throws(() => recommendProcurement([
     { productId: 'rice', forecastUnits: 8, status: 'forecast' }
   ], [{ id: 'rice', stockQuantity: 2 }], { packSize: 2.5 }), /Invalid procurement constraints/);
+});
+
+test('stock lot expiry dates are validated and use the end of the Bangladesh calendar day', () => {
+  assert.equal(parseExpiryDate(''), null);
+  assert.equal(parseExpiryDate('2026-02-30'), false);
+  assert.equal(parseExpiryDate('not-a-date'), false);
+  assert.equal(parseExpiryDate('2026-11-30').toISOString(), '2026-11-30T17:59:59.999Z');
 });
 
 test('inventory reports spoilage only when expiry dates exist', () => {
