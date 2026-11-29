@@ -184,6 +184,10 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+function jsArg(value) {
+  return "decodeURIComponent('" + encodeURIComponent(String(value)).replace(/'/g, '%27') + "')";
+}
+
 function notify(msg) {
   const t = document.getElementById('toast');
   if (!t) return;
@@ -1007,11 +1011,11 @@ function productCard(p) {
       <div class="price">${money(p.price)}</div>
       <div class="product-bottom">
         <div class="qty">
-          <button aria-label="Decrease ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',-1)" ${q === 0 ? 'disabled' : ''}>−</button>
+          <button aria-label="Decrease ${escapeHtml(p.name)}" onclick="changeQty(${jsArg(p.id)},-1)" ${q === 0 ? 'disabled' : ''}>−</button>
           <span>${q}</span>
-          <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',1)" ${none || q >= p.stockQuantity || q >= 100 || (!q && Object.keys(basket).length >= 50) ? 'disabled' : ''}>+</button>
+          <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty(${jsArg(p.id)},1)" ${none || q >= p.stockQuantity || q >= 100 || (!q && Object.keys(basket).length >= 50) ? 'disabled' : ''}>+</button>
         </div>
-        <button class="primary" ${none || q >= p.stockQuantity || q >= 100 || (!q && Object.keys(basket).length >= 50) ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : q >= 100 ? 'Order limit reached' : q >= p.stockQuantity ? 'Max stock' : !q && Object.keys(basket).length >= 50 ? 'Product limit reached' : q ? 'Add more' : 'Add'}</button>
+        <button class="primary" ${none || q >= p.stockQuantity || q >= 100 || (!q && Object.keys(basket).length >= 50) ? 'disabled' : ''} onclick="addItem(${jsArg(p.id)})">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : q >= 100 ? 'Order limit reached' : q >= p.stockQuantity ? 'Max stock' : !q && Object.keys(basket).length >= 50 ? 'Product limit reached' : q ? 'Add more' : 'Add'}</button>
       </div>
     </article>
   `;
@@ -1052,7 +1056,7 @@ function renderBasket() {
             <div class="line-item">
               <div><strong class="item-name">Unavailable product</strong><span class="item-detail">${escapeHtml(problem)}</span></div>
               <strong>${q} in basket</strong>
-              <button class="outline" onclick="basketQty('${id}',-${q})">Remove</button>
+              <button class="outline" onclick="basketQty(${jsArg(id)},-${q})">Remove</button>
             </div>`;
           return `
             <div class="line-item">
@@ -1065,13 +1069,13 @@ function renderBasket() {
                 </div>
               </div>
               <div class="stepper">
-                <button onclick="basketQty('${id}',-1)">−</button>
+                <button onclick="basketQty(${jsArg(id)},-1)">−</button>
                 <strong>${q}</strong>
-                <button onclick="basketQty('${id}',1)" ${problem ? 'disabled' : ''}>+</button>
+                <button onclick="basketQty(${jsArg(id)},1)" ${problem ? 'disabled' : ''}>+</button>
               </div>
               <div class="item-price">
                 ${money(p.price * q)}
-                <button class="outline" style="display:block;padding:5px 8px;margin:6px 0 0 auto;font-size:10px" onclick="basketQty('${id}',-${q})">Remove</button>
+                <button class="outline" style="display:block;padding:5px 8px;margin:6px 0 0 auto;font-size:10px" onclick="basketQty(${jsArg(id)},-${q})">Remove</button>
               </div>
             </div>
           `;
@@ -2494,7 +2498,7 @@ function showDeliveryFailureDialog(id) {
         <textarea id="delivery-failure-reason" class="form-input" rows="4" maxlength="255" placeholder="For example: customer unavailable at the address"></textarea>
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;flex-wrap:wrap">
           <button type="button" class="outline" onclick="closeDeliveryFailureDialog()">Cancel</button>
-          <button type="button" class="primary" onclick="submitDeliveryFailure('${escapeHtml(id)}')">Submit failure report</button>
+          <button type="button" class="primary" onclick="submitDeliveryFailure(${jsArg(id)})">Submit failure report</button>
         </div>
       </section>
     </div>
@@ -2588,11 +2592,11 @@ function renderProcurement() {
 
             let actionHtml = '';
             if (o.status === 'Received') {
-              actionHtml = `<button class="primary" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus('${o.id}','Confirmed')">Approve Order</button>`;
+              actionHtml = `<button class="primary" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus(${jsArg(o.id)},'Confirmed')">Approve Order</button>`;
             } else if (o.status === 'Confirmed') {
-              actionHtml = `<button class="outline" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus('${o.id}','Preparing')">Pack in Warehouse</button>`;
+              actionHtml = `<button class="outline" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus(${jsArg(o.id)},'Preparing')">Pack in Warehouse</button>`;
             } else if (o.status === 'Preparing') {
-              actionHtml = `<button class="primary" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus('${o.id}','Dispatched')">Dispatch to Courier</button>`;
+              actionHtml = `<button class="primary" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus(${jsArg(o.id)},'Dispatched')">Dispatch to Courier</button>`;
             } else if (o.status === 'Dispatched') {
               actionHtml = `<span class="tag ok" style="font-size:10px">Dispatched to Fleet</span>`;
             } else if (o.status === 'Delivered') {
@@ -2601,7 +2605,7 @@ function renderProcurement() {
               actionHtml = `
                 <div style="display:grid;gap:5px;min-width:190px">
                   <span class="detail">Retry delivery, or close only after returned goods are checked.</span>
-                  <button class="outline" style="font-size:10px;padding:4px 8px" onclick="updateOrderStatus('${escapeHtml(o.id)}','Cancelled')">Close after stock return</button>
+                  <button class="outline" style="font-size:10px;padding:4px 8px" onclick="updateOrderStatus(${jsArg(o.id)},'Cancelled')">Close after stock return</button>
                 </div>`;
             } else {
               actionHtml = `<span class="tag" style="font-size:10px">${escapeHtml(o.status)}</span>`;
@@ -2682,10 +2686,10 @@ function renderProcurement() {
             <td>${escapeHtml(product.name)}</td><td>${escapeHtml(product.category)}</td>
             <td>${money(product.price)}</td><td>${Number.isSafeInteger(product.stockQuantity) ? product.stockQuantity : 'Unverified'} <small class="detail">${escapeHtml(product.stock || (Number.isSafeInteger(product.stockQuantity) ? (product.stockQuantity === 0 ? 'Unavailable' : 'In stock') : 'Unknown'))}</small></td>
             <td><span class="tag ${product.active === false ? 'warn' : 'ok'}">${product.active === false ? 'Inactive' : 'Active'}</span></td>
-            <td><button class="outline" onclick="editProduct('${escapeHtml(product.id)}')">Edit</button>
+            <td><button class="outline" onclick="editProduct(${jsArg(product.id)})">Edit</button>
               ${product.active === false
-                ? `<button class="outline" ${Number.isSafeInteger(product.stockQuantity) && product.stockQuantity > 0 ? '' : 'disabled'} onclick="reactivateProduct('${escapeHtml(product.id)}')">Reactivate</button>`
-                : `<button class="outline" onclick="deleteProduct('${escapeHtml(product.id)}')">Mark unavailable</button>`}</td>
+                ? `<button class="outline" ${Number.isSafeInteger(product.stockQuantity) && product.stockQuantity > 0 ? '' : 'disabled'} onclick="reactivateProduct(${jsArg(product.id)})">Reactivate</button>`
+                : `<button class="outline" onclick="deleteProduct(${jsArg(product.id)})">Mark unavailable</button>`}</td>
           </tr>`).join('') || '<tr><td colspan="6">No product records.</td></tr>'}</tbody>
         </table>
       </div>
@@ -2762,7 +2766,7 @@ function renderDeliveries() {
       actionsHtml = `
         <div style="display:grid;gap:5px;min-width:170px">
           <span class="tag warn" style="font-size:11px">⚠ Failed: ${escapeHtml(r.outcomeNote || "No reason recorded.")}</span>
-          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="retryFailedDelivery('${escapeHtml(r.id)}')">Requeue for another attempt</button>
+          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="retryFailedDelivery(${jsArg(r.id)})">Requeue for another attempt</button>
         </div>
       `;
     } else if (r.status === 'Failed') {
@@ -2770,8 +2774,8 @@ function renderDeliveries() {
     } else if (currentUser.role === 'delivery' && r.status === 'Dispatched') {
       actionsHtml = `
         <div style="display:flex;gap:4px">
-          <button class="primary" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop('${r.id}','Delivered')">Mark Delivered</button>
-          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop('${r.id}','Failed')">Mark Failed</button>
+          <button class="primary" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop(${jsArg(r.id)},'Delivered')">Mark Delivered</button>
+          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop(${jsArg(r.id)},'Failed')">Mark Failed</button>
         </div>
       `;
     } else if (currentUser.role === 'operations' && ['Queued', 'Dispatched'].includes(r.status)) {
@@ -2781,7 +2785,7 @@ function renderDeliveries() {
             <option value="">Select courier</option>
             ${deliveryStaff.map(staff => `<option value="${escapeHtml(staff.id)}" ${r.assignedCourierUid === staff.id ? 'selected' : ''}>${escapeHtml(staff.full_name || staff.email || staff.id)}</option>`).join('')}
           </select>
-          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="assignDeliveryStop('${escapeHtml(r.id)}')">Assign courier</button>
+          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="assignDeliveryStop(${jsArg(r.id)})">Assign courier</button>
         </div>
       `;
     } else {
