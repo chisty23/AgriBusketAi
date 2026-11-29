@@ -7,7 +7,7 @@
 - Authentication: Firebase Authentication email/password; API verifies Firebase ID tokens.
 - Data: Firebase Firestore through a server-only Firebase Admin SDK repository.
 - AI: deterministic Node.js calculations; optional OpenRouter intent classification from the backend.
-- Hosting: Render web service serving both the static frontend and Express API from the same origin. The frontend calls relative `/api` paths.
+- Checked-in hosting configuration: Firebase Hosting serves `public/` and rewrites `/api/**` to the Cloud Run service `agribasket-api` in `us-central1`. The Dockerfile packages the Express API and static frontend for Cloud Run. No Render deployment configuration is checked into this repository; a separate manual Render deployment would need its own setup.
 
 Firestore collections are `users/{uid}`, `products/{productId}`, `orders/{orderId}` (items embedded), `stockReceipts/{receiptId}`, `deliveries/{deliveryId}`, and optional `stockLots/{lotId}`. User and order links use Firebase UIDs. Firestore rules deny direct client access; the API uses the Admin SDK.
 
