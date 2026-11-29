@@ -156,9 +156,7 @@ test('basket recommendations never suggest more than recorded stock', () => {
     { id: 'negative', price: 10, stockQuantity: -2 },
     { id: 'unknown', price: 10 }
   ], [], 100);
-  assert.deepEqual(invalidStock.items, [
-    { productId: 'unknown', quantity: 10, unitPrice: 10 }
-  ]);
+  assert.deepEqual(invalidStock.items, []);
 });
 
 test('inventory marks lots that expired earlier today as expired', () => {
