@@ -6,6 +6,7 @@ const { auth, db, projectId } = require('./src/firebase');
 const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, listOrdersSince } = require('./src/repositories/firestore');
 const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
 const { restockedProduct } = require('./src/services/orderInventory');
+const { isAssignedCourier } = require('./src/services/deliveryAccess');
 const {
   aggregateOrderItems,
   calculateOrderItems,
@@ -795,7 +796,7 @@ app.put('/api/deliveries/:id', requireAuth, requireRole('delivery'), asyncRoute(
       error.status = 404;
       throw error;
     }
-    if (deliverySnapshot.data().assignedCourierUid !== req.auth.uid) {
+    if (!isAssignedCourier(deliverySnapshot.data(), req.auth.uid)) {
       const error = new Error('This delivery is not assigned to your account.');
       error.status = 403;
       throw error;
