@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { calculateOrderItems } = require('../src/services/orders');
-const { isAssignedCourier, isActiveCourierProfile } = require('../src/services/deliveryAccess');
+const { isAssignedCourier, isActiveCourierProfile, validateDeliveryCompletion } = require('../src/services/deliveryAccess');
 const { canDeleteAccount } = require('../src/services/accountDeletion');
 
 test('orders reject products without a verified stock quantity', () => {
@@ -28,6 +28,16 @@ test('orders reject quantities above the recorded stock', () => {
     () => calculateOrderItems(new Map([['rice', 3]]), products),
     { status: 409, message: /insufficient stock/i }
   );
+});
+
+test('courier completion requires a matching dispatched order and delivery', () => {
+  const delivery = { id: 'order-1', orderId: 'order-1', status: 'Dispatched', assignedCourierUid: 'courier-1' };
+  const order = { id: 'order-1', status: 'Dispatched' };
+  assert.equal(validateDeliveryCompletion(delivery, order, 'courier-1'), null);
+  assert.equal(validateDeliveryCompletion(delivery, null, 'courier-1').status, 404);
+  assert.equal(validateDeliveryCompletion({ ...delivery, orderId: 'other' }, order, 'courier-1').status, 409);
+  assert.equal(validateDeliveryCompletion(delivery, { ...order, status: 'Preparing' }, 'courier-1').status, 409);
+  assert.equal(validateDeliveryCompletion(delivery, order, 'other-courier').status, 403);
 });
 
 test('a courier can only act on a delivery assigned to that exact account', () => {
