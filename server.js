@@ -412,7 +412,7 @@ app.put('/api/products/:id', requireAuth, requireRole('operations'), asyncRoute(
     update.price = Number(req.body.price);
   }
   if (req.body.stockQuantity !== undefined) {
-    if (!Number.isInteger(Number(req.body.stockQuantity)) || Number(req.body.stockQuantity) < 0) {
+    if (!Number.isSafeInteger(Number(req.body.stockQuantity)) || Number(req.body.stockQuantity) < 0) {
       return fail(res, 400, 'Stock quantity must be a non-negative integer.');
     }
     update.stockQuantity = Number(req.body.stockQuantity);
@@ -613,7 +613,8 @@ app.post('/api/procurement/receipt', requireAuth, requireRole('operations'), asy
   const rejectedUnits = Number(input.rejected_units);
   const unitCost = Number(input.unit_cost);
   if (typeof input.productId !== 'string' || typeof input.supplier_name !== 'string'
-      || !Number.isInteger(receivedUnits) || !Number.isInteger(acceptedUnits) || !Number.isInteger(rejectedUnits)
+      || !input.supplier_name.trim()
+      || !Number.isSafeInteger(receivedUnits) || !Number.isSafeInteger(acceptedUnits) || !Number.isSafeInteger(rejectedUnits)
       || receivedUnits <= 0 || acceptedUnits < 0 || rejectedUnits < 0
       || acceptedUnits + rejectedUnits !== receivedUnits || !Number.isFinite(unitCost) || unitCost < 0) {
     return fail(res, 400, 'A product, supplier, valid units, and non-negative unit cost are required; accepted plus rejected must equal received.');
@@ -628,6 +629,13 @@ app.post('/api/procurement/receipt', requireAuth, requireRole('operations'), asy
       throw error;
     }
     const product = productSnapshot.data();
+    if (product.stockQuantity !== undefined
+        && (!Number.isSafeInteger(product.stockQuantity) || product.stockQuantity < 0
+          || !Number.isSafeInteger(product.stockQuantity + acceptedUnits))) {
+      const error = new Error('Product has an invalid stock quantity; correct it before recording this receipt.');
+      error.status = 409;
+      throw error;
+    }
     transaction.create(receiptRef, {
       id: receiptRef.id,
       productId: input.productId,

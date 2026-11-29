@@ -18,7 +18,7 @@ function forecastDemand(orders, productIds, options) {
   const activeWeeks = new Set();
 
   for (const order of orders) {
-    if (!order || excludedStatuses.has(order.status)) continue;
+    if (!order || order.status !== 'Delivered' || excludedStatuses.has(order.status)) continue;
     const createdAt = asDate(order.createdAt || order.created_at);
     if (!createdAt || createdAt < start || createdAt > now) continue;
 
