@@ -7,10 +7,12 @@ function recommendBasket(products, orders, budget, preferredProductIds) {
   for (const order of orders) {
     if (order.status !== 'Delivered') continue;
     for (const item of order.items || []) {
-      const id = item.productId || item.product_id || item.id;
-      const quantity = Number(item.quantity || 0);
-      if (Number.isFinite(quantity) && quantity > 0) {
-        frequency.set(id, (frequency.get(id) || 0) + quantity);
+      const id = String(item.productId || item.product_id || item.id || '').trim();
+      const quantity = item.quantity;
+      const currentUnits = frequency.get(id) || 0;
+      if (id && Number.isSafeInteger(quantity) && quantity > 0
+          && Number.isSafeInteger(currentUnits + quantity)) {
+        frequency.set(id, currentUnits + quantity);
         hasPurchaseHistory = true;
       }
     }
