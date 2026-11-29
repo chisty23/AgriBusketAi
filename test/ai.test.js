@@ -65,7 +65,12 @@ test('inventory flags zero stock and recognizes snake_case expiry fields', () =>
   ], [
     { id: 'lot-snake', productId: 'milk', expiry_date: '2026-11-30T00:00:00Z', quantity: 3 }
   ], { now });
-  assert.deepEqual(result.lowStock, [{ productId: 'empty-rice', stock: 0 }]);
+  assert.deepEqual(result.lowStock, [{
+    productId: 'empty-rice',
+    productName: 'empty-rice',
+    stock: 0,
+    status: 'Out of stock'
+  }]);
   assert.equal(result.spoilageDataAvailable, true);
   assert.equal(result.spoilageRisks.length, 1);
 });
