@@ -60,6 +60,14 @@ test('registration rejects unsupported schedule and delivery areas before creati
   });
   assert.equal(badArea.status, 400);
   assert.match((await badArea.json()).message, /delivery area/i);
+
+  const badPlan = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...base, subscription_plan: 'Unlimited free box' })
+  });
+  assert.equal(badPlan.status, 400);
+  assert.match((await badPlan.json()).message, /subscription box/i);
 });
 
 test('Render liveness endpoint responds without requiring Firebase', async t => {
