@@ -1268,7 +1268,7 @@ function renderOrders() {
   } else if (entries.length) {
     itemsHtml = entries.map(([id, q]) => {
       const prod = products.find(p => p.id === id);
-      return prod ? `${escapeHtml(prod.name)}, ${escapeHtml(prod.detail)} × ${q}` : `Item #${escapeHtml(id)} × ${escapeHtml(q)}`;
+      return prod ? `${escapeHtml(prod.name)}, ${escapeHtml(prod.detail)} × ${escapeHtml(q)}` : `Item #${escapeHtml(id)} × ${escapeHtml(q)}`;
     }).join('<br>');
   } else {
     itemsHtml = 'Items for the next cycle will appear here.';
