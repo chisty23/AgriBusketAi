@@ -143,12 +143,14 @@ function basketItemProblem(product, quantity) {
   if (!Number.isFinite(Number(product.price)) || Number(product.price) <= 0) return 'This product has an invalid price. Contact the store.';
   if (!hasVerifiedStock(product)) return 'The store has not verified this product’s stock.';
   if (quantity > product.stockQuantity) return `Only ${product.stockQuantity} unit(s) remain. Reduce the quantity.`;
+  if (quantity > 100) return 'The maximum is 100 units per product in one order.';
   return '';
 }
 
 const basketHasUnavailableItems = () => Object.entries(basket).some(([id, quantity]) =>
   basketItemProblem(products.find(item => item.id === id), quantity)
 );
+const basketHasTooManyProducts = () => Object.keys(basket).length > 50;
 
 const subtotal = () => Object.entries(basket).reduce((sum, [id, quantity]) => {
   const product = products.find(item => item.id === id);
@@ -886,6 +888,7 @@ function hasVerifiedStock(product) {
 function changeQty(id, delta) {
   const p = products.find(x => x.id === id);
   if (!p || p.active === false || p.stock === 'Unavailable' || !hasVerifiedStock(p) || p.stockQuantity === 0) return;
+  if (delta > 0 && (basket[id] || 0) >= 100) return notify('The maximum is 100 units per product in one order.');
   if (delta > 0 && Number.isFinite(p.stockQuantity) && (basket[id] || 0) >= p.stockQuantity) {
     return notify('Requested quantity exceeds available stock.');
   }
@@ -901,6 +904,7 @@ function addItem(id) {
   if (!product || product.active === false || product.stock === 'Unavailable' || !hasVerifiedStock(product) || product.stockQuantity === 0) {
     return notify('This product is unavailable until the store verifies its stock.');
   }
+  if ((basket[id] || 0) >= 100) return notify('The maximum is 100 units per product in one order.');
   if (Number.isFinite(product.stockQuantity) && (basket[id] || 0) >= product.stockQuantity) {
     return notify('Requested quantity exceeds available stock.');
   }
@@ -915,7 +919,7 @@ function basketQty(id, delta) {
   const product = products.find(item => item.id === id);
   if (delta > 0 && (!product || product.active === false || product.stock === 'Unavailable'
       || !hasVerifiedStock(product) || product.stockQuantity === 0
-      || (basket[id] || 0) >= product.stockQuantity)) {
+      || (basket[id] || 0) >= product.stockQuantity || (basket[id] || 0) >= 100)) {
     return notify('Requested quantity exceeds verified available stock.');
   }
   basket[id] = Math.max(0, (basket[id] || 0) + delta);
@@ -1081,8 +1085,9 @@ function renderBasket() {
         <h2>Order total</h2>
         <p class="detail">Delivery to ${escapeHtml(currentUser?.delivery_area || 'Mirpur 10')}</p>
         ${totalsMarkup()}
-        <button class="primary full" onclick="showPage('review')" ${basketHasUnavailableItems() ? 'disabled' : ''}>Review order</button>
+        <button class="primary full" onclick="showPage('review')" ${basketHasUnavailableItems() || basketHasTooManyProducts() ? 'disabled' : ''}>Review order</button>
         ${basketHasUnavailableItems() ? '<p class="footnote" style="color:var(--red)">Remove or correct unavailable items before checkout.</p>' : ''}
+        ${basketHasTooManyProducts() ? '<p class="footnote" style="color:var(--red)">A checkout can contain up to 50 different products. Remove some items to continue.</p>' : ''}
         <p class="footnote">Pay on delivery. No card or wallet checkout in this prototype.</p>
       </aside>
     </div>
@@ -1116,6 +1121,15 @@ function totalsMarkup() {
 }
 
 function renderReview() {
+  if (basketHasTooManyProducts()) {
+    notify('A checkout can contain up to 50 different products. Remove some items to continue.');
+    return renderBasket();
+  }
+  if (basketHasTooManyProducts()) {
+    notify('A checkout can contain up to 50 different products. Remove some items to continue.');
+    showPage('basket');
+    return;
+  }
   if (basketHasUnavailableItems()) {
     notify('Some basket items are unavailable or exceed verified stock. Please review your basket.');
     return renderBasket();
