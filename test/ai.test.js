@@ -68,11 +68,13 @@ test('inventory reports spoilage only when expiry dates exist', () => {
 
 test('basket recommendations stay within budget and delivery grouping uses area only', () => {
   const result = recommendBasket([
-    { id: 'rice', price: 420 },
-    { id: 'oil', price: 328, stock: 'Unavailable' }
+    { id: 'rice', price: 420, stockQuantity: 2 },
+    { id: 'oil', price: 328, stock: 'Unavailable', stockQuantity: 10 },
+    { id: 'salt', price: 40 }
   ], [], 500, ['rice']);
   assert.equal(result.total, 420);
   assert.ok(result.total <= 500);
+  assert.deepEqual(result.items.map(item => item.productId), ['rice']);
   assert.deepEqual(groupDeliveriesByArea([
     { id: 'd1', clusterArea: 'Mirpur 10', status: 'Queued' },
     { id: 'd2', clusterArea: 'Mirpur 10', status: 'Dispatched' },
