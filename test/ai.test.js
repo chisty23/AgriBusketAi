@@ -142,3 +142,12 @@ test('basket recommendations never suggest more than recorded stock', () => {
   assert.equal(result.total, 200);
   assert.ok(result.total <= 1000);
 });
+
+test('inventory marks lots that expired earlier today as expired', () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const result = analyzeInventory([], [
+    { id: 'recently-expired-lot', productId: 'milk', expiryDate: '2026-11-29T10:00:00Z', quantity: 2 }
+  ], { now });
+  assert.equal(result.spoilageRisks.length, 1);
+  assert.equal(result.spoilageRisks[0].risk, 'expired');
+});
