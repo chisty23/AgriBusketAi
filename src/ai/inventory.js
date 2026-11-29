@@ -6,7 +6,12 @@ function analyzeInventory(products, stockLots, options) {
       || (Number.isSafeInteger(product.stockQuantity) && product.stockQuantity > 0
         && Number.isFinite(product.reorderPoint)
         && product.stockQuantity <= product.reorderPoint))
-    .map(product => ({ productId: product.id, stock: product.stockQuantity ?? null }));
+    .map(product => ({
+      productId: product.id,
+      productName: product.name || product.id,
+      stock: product.stockQuantity ?? null,
+      status: product.stockQuantity === 0 ? 'Out of stock' : 'Low stock'
+    }));
 
   const spoilageRisks = (stockLots || []).flatMap(lot => {
     const expiryValue = lot.expiryDate || lot.expiry_date;
