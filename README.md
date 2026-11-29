@@ -55,9 +55,11 @@ The `ux-and-product-management-fixes` branch contains these targeted changes:
 - Customer registration and profile updates accept only the subscription plans, schedules, and delivery areas offered by the interface.
 - Product details can be edited without inventing an unverified stock count; the editor uses a mobile-friendly form.
 - A stale or unavailable product in a customer's basket is identified and must be removed or corrected before checkout.
+- Catalogue category filters are built from active product data, so operator-created categories remain discoverable.
 - Courier failure reports use an in-app reason form instead of a browser prompt; failed delivery retries do not deduct stock again.
 - Delivery stops are grouped by their recorded delivery area, not an inferred Route A/Route B label.
 - Failed deliveries remain open for account-deletion checks until Operations retries them or closes the order after confirming the returned goods; closing restores stock.
+- Customer order history shows courier failure reasons and displays the real order status; pause/skip controls are removed because recurring orders are not active.
 - Courier completion is rejected if its linked order is missing, mismatched, or not in the Dispatched state.
 - Failed token refresh clears the expired session and returns the user to sign-in instead of leaving a stale signed-in interface.
 - If courier choices fail to load, Operations can still see the delivery stops.
