@@ -80,6 +80,11 @@ test('inactive and non-delivery accounts cannot receive courier assignments', ()
 
 const { resolveProductStockUpdate } = require('../src/services/productStock');
 
+test('order items reject oversized product identifiers', () => {
+  assert.equal(validOrderItems([{ productId: 'x'.repeat(129), quantity: 1 }]), false);
+  assert.equal(validOrderItems([{ productId: 'valid-id', quantity: 1 }]), true);
+});
+
 test('product stock labels cannot claim availability when numeric stock is zero', () => {
   assert.deepEqual(resolveProductStockUpdate({ stock: 'In stock' }), {});
   assert.deepEqual(resolveProductStockUpdate({ stock: 'Unverified' }), {});
