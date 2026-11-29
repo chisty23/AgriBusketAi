@@ -2361,7 +2361,7 @@ function editProduct(id) {
           </div>
           <button type="button" class="outline" aria-label="Close product editor" onclick="closeProductEdit()">✕</button>
         </div>
-        <form id="product-edit-form" onsubmit="saveProductEdit(event, '${escapeHtml(id)}')">
+        <form id="product-edit-form" onsubmit="saveProductEdit(event, ${jsArg(id)})">
           <div class="form-group">
             <label class="form-label" for="product-edit-name">Product name *</label>
             <input id="product-edit-name" class="form-input" maxlength="100" value="${escapeHtml(product.name)}" required />
