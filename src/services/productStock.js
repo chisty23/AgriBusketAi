@@ -1,5 +1,9 @@
 function resolveProductStockUpdate(currentProduct, requestedStock, requestedQuantity) {
   if (!currentProduct || typeof currentProduct !== 'object') return null;
+  if (requestedQuantity === undefined && requestedStock === 'Unavailable'
+      && (!Number.isSafeInteger(currentProduct.stockQuantity) || currentProduct.stockQuantity < 0)) {
+    return { stock: 'Unavailable' };
+  }
   if (requestedStock === undefined && requestedQuantity === undefined
       && (!Number.isSafeInteger(currentProduct.stockQuantity) || currentProduct.stockQuantity < 0)) return {};
   const quantity = requestedQuantity === undefined ? currentProduct.stockQuantity : requestedQuantity;
