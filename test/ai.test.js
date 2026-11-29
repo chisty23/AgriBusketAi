@@ -127,6 +127,11 @@ test('inventory reports spoilage only when expiry dates exist', () => {
   ], { now });
   assert.equal(partialExpiry.spoilageDataAvailable, true);
   assert.equal(partialExpiry.lotsMissingExpiry, 1);
+  const invalidExpiry = analyzeInventory(products, [
+    { id: 'lot-invalid', productId: 'rice', expiryDate: 'not-a-date', quantity: 2 }
+  ], { now });
+  assert.equal(invalidExpiry.spoilageDataAvailable, false);
+  assert.equal(invalidExpiry.lotsMissingExpiry, 1);
 });
 
 test('basket recommendations stay within budget and delivery grouping uses area only', () => {
