@@ -1905,6 +1905,7 @@ function renderCourierProfileView() {
 // FULL-STACK STAKEHOLDER FUNCTIONS (Operations & Courier)
 // ----------------------------------------------------------------------------
 let liveDeliveries = [];
+let deliveryStaff = [];
 let allCustomerOrders = [];
 let procurementNeeds = [];
 let stockReceipts = [];
@@ -1935,12 +1936,38 @@ async function loadDeliveriesFromMySQL() {
     const res = await apiFetch(`${API_BASE_URL}/api/deliveries`);
     const data = await readApiResponse(res);
     liveDeliveries = Array.isArray(data.data) ? data.data : [];
+    if (currentUser?.role === 'operations') {
+      const staffResponse = await apiFetch(`${API_BASE_URL}/api/staff/delivery`);
+      const staffData = await readApiResponse(staffResponse);
+      deliveryStaff = Array.isArray(staffData.data) ? staffData.data : [];
+    } else {
+      deliveryStaff = [];
+    }
   } catch (err) {
     liveDeliveries = [];
     if (currentUser && ['operations', 'delivery'].includes(currentUser.role)) {
       console.error('Deliveries could not be loaded:', err.message);
       notify(`Deliveries could not be loaded: ${err.message}`);
     }
+  }
+}
+
+async function assignDeliveryStop(id) {
+  const select = document.getElementById(`delivery-courier-${id}`);
+  const courierUid = select?.value;
+  if (!courierUid) return notify('Select a delivery courier first.');
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/deliveries/${encodeURIComponent(id)}/assignment`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ courierUid })
+    });
+    await readApiResponse(response);
+    notify('Courier assigned to this delivery.');
+    await loadDeliveriesFromMySQL();
+    renderDeliveries();
+  } catch (err) {
+    notify(`Courier assignment failed: ${err.message}`);
   }
 }
 
@@ -2156,7 +2183,8 @@ async function createProduct(event) {
     name: document.getElementById('new-product-name')?.value.trim(),
     category: document.getElementById('new-product-category')?.value.trim(),
     detail: document.getElementById('new-product-detail')?.value.trim(),
-    price: Number(document.getElementById('new-product-price')?.value)
+    price: Number(document.getElementById('new-product-price')?.value),
+    stockQuantity: Number(document.getElementById('new-product-stock')?.value)
   };
   try {
     const response = await apiFetch(`${API_BASE_URL}/api/products`, {
@@ -2435,6 +2463,16 @@ function renderDeliveries() {
           <button class="outline" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop('${r.id}','Failed')">Mark Failed</button>
         </div>
       `;
+    } else if (currentUser.role === 'operations' && r.status === 'Queued') {
+      actionsHtml = `
+        <div style="display:grid;gap:6px;min-width:170px">
+          <select id="delivery-courier-${escapeHtml(r.id)}" class="form-input" aria-label="Assign courier for delivery ${escapeHtml(r.id)}">
+            <option value="">Select courier</option>
+            ${deliveryStaff.map(staff => `<option value="${escapeHtml(staff.id)}" ${r.assignedCourierUid === staff.id ? 'selected' : ''}>${escapeHtml(staff.full_name || staff.email || staff.id)}</option>`).join('')}
+          </select>
+          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="assignDeliveryStop('${escapeHtml(r.id)}')">Assign courier</button>
+        </div>
+      `;
     } else {
       actionsHtml = `<span class="tag">${r.status === 'Queued' ? 'Awaiting dispatch' : 'View only'}</span>`;
     }
@@ -2442,7 +2480,7 @@ function renderDeliveries() {
     return `
       <div class="delivery-stop">
         <strong>${escapeHtml(r.id)}</strong>
-        <span class="stop-address">${escapeHtml(r.address)}<br><small class="detail">${escapeHtml(r.itemsSummary || r.items_summary || '')}</small></span>
+        <span class="stop-address">${escapeHtml(r.address)}<br><small class="detail">${escapeHtml(r.itemsSummary || r.items_summary || '')}</small><br><small class="detail">${r.assignedCourierName ? 'Courier: ' + escapeHtml(r.assignedCourierName) : (r.status === 'Queued' ? 'No courier assigned' : '')}</small></span>
         <span class="tag ${r.status === 'Failed' ? 'warn' : r.status === 'Delivered' ? 'ok' : ''}">${escapeHtml(r.status)}</span>
         <div>${actionsHtml}</div>
       </div>
@@ -2452,7 +2490,7 @@ function renderDeliveries() {
   app.innerHTML = `
     <div class="eyebrow">Delivery staff · dispatched courier stops</div>
     <h1 class="page-title">My deliveries</h1>
-    <p class="subhead">Stops are loaded from Firestore. Delivery grouping is by area only; route order is not optimized.</p>
+    <p class="subhead">${currentUser.role === 'operations' ? 'Assign each queued delivery to a courier before dispatch.' : 'Only deliveries assigned to your courier account are shown here.'} Delivery grouping is by area; route order is not optimized.</p>
     ${currentUser.role === 'operations' ? `<button class="outline" onclick="loadDeliveryGroups()">Group stops by area</button>` : ''}
     ${deliveryGroups ? `<div class="callout">${escapeHtml(deliveryGroups.limitation)} ${deliveryGroups.groups.map(group => `${escapeHtml(group.area)} (${group.deliveryIds.length})`).join(', ')}</div>` : ''}
     <div class="panel" style="margin-top:22px">
