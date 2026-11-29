@@ -917,8 +917,11 @@ app.post('/api/deliveries/:id/retry', requireAuth, requireRole('operations'), as
 app.get('/api/deliveries', requireAuth, requireRole('operations', 'delivery'), asyncRoute(async (req, res) => {
   const deliveries = req.role === 'delivery'
     ? await listDocuments(collections.deliveries, ref => ref.where('assignedCourierUid', '==', req.auth.uid).limit(1000))
-    : await listDocuments(collections.deliveries, ref => ref.orderBy('clusterRoute').limit(1000));
-  return res.json({ success: true, data: clean(deliveries) });
+    : await listDocuments(collections.deliveries, ref => ref.limit(1000));
+  const ordered = req.role === 'delivery' ? deliveries : deliveries.sort((a, b) =>
+    String(a.clusterArea || a.cluster_area || a.clusterRoute || a.cluster_route || 'Area not set')
+      .localeCompare(String(b.clusterArea || b.cluster_area || b.clusterRoute || b.cluster_route || 'Area not set')));
+  return res.json({ success: true, data: clean(ordered) });
 }));
 
 app.put('/api/deliveries/:id', requireAuth, requireRole('delivery'), asyncRoute(async (req, res) => {
