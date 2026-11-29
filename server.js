@@ -770,7 +770,7 @@ app.use((error, req, res, next) => {
     return fail(res, 400, 'Invalid JSON payload.');
   }
   const status = Number.isInteger(error.status) ? error.status : 500;
-  console.error('API request failed:', error.code || error.name || 'Error');
+  console.error('API request failed:', error.code || error.name || 'Error', error.message || '');
   return fail(res, status, status < 500 ? error.message : 'The request could not be completed.');
 });
 

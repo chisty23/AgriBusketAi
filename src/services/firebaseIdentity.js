@@ -18,10 +18,15 @@ async function requestIdentity(method, body) {
       code === 'EMAIL_EXISTS' ? 'An account with this email already exists.'
         : code === 'INVALID_LOGIN_CREDENTIALS' || code === 'EMAIL_NOT_FOUND' || code === 'INVALID_PASSWORD'
           ? 'Invalid email or password.'
-          : 'Firebase Authentication request failed.'
+          : code === 'OPERATION_NOT_ALLOWED'
+            ? 'Email/Password sign-up is disabled in Firebase Authentication.'
+            : code && code.startsWith('WEAK_PASSWORD')
+              ? 'Password is too weak. Use at least 8 characters.'
+              : `Firebase Authentication request failed (${code || 'unknown'}).`
     );
     error.status = code === 'EMAIL_EXISTS' ? 409
-      : code === 'INVALID_LOGIN_CREDENTIALS' || code === 'EMAIL_NOT_FOUND' || code === 'INVALID_PASSWORD' ? 401 : 502;
+      : code === 'INVALID_LOGIN_CREDENTIALS' || code === 'EMAIL_NOT_FOUND' || code === 'INVALID_PASSWORD' ? 401
+      : (code === 'OPERATION_NOT_ALLOWED' || (code && code.startsWith('WEAK_PASSWORD'))) ? 400 : 502;
     throw error;
   }
   return payload;
