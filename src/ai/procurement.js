@@ -3,7 +3,8 @@ function recommendProcurement(forecasts, products, constraints) {
   const productById = new Map(products.map(product => [product.id, product]));
   return forecasts.map(forecast => {
     const product = productById.get(forecast.productId);
-    const stock = product && Number.isFinite(product.stockQuantity)
+    const stock = product && Number.isSafeInteger(product.stockQuantity)
+      && product.stockQuantity >= 0
       ? product.stockQuantity
       : null;
     const productConstraints = product && product.procurementConstraints || {};
