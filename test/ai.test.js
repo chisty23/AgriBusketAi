@@ -252,7 +252,7 @@ test('intent classification uses the latest message and keeps earlier turns as c
     });
     assert.equal(intent, 'unknown');
     assert.equal(messages.at(-1).content, '2+3=?');
-    assert.match(messages[1].content, /sales/i);
+    assert.equal(messages[1].content, 'এই সপ্তাহে কত বিক্রি?');
   } finally {
     global.fetch = originalFetch;
   }
