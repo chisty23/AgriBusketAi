@@ -22,7 +22,7 @@ const { recommendProcurement } = require('./src/ai/procurement');
 const { analyzeInventory } = require('./src/ai/inventory');
 const { recommendBasket } = require('./src/ai/recommendations');
 const { groupDeliveriesByArea } = require('./src/ai/delivery');
-const { classifyBusinessQuestion, generateBusinessAnswer, generateConversationalAnswer, conversationFallback, localConversationalFallback, isSimpleGreeting, localIntent } = require('./src/ai/openrouter');
+const { classifyBusinessQuestion, generateBusinessAnswer, generateConversationalAnswer, conversationFallback, localConversationalFallback, isSimpleGreeting } = require('./src/ai/openrouter');
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
@@ -1126,7 +1126,7 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
   ];
   // Ordinary chat goes straight to generation. Only likely business questions
   // or clear follow-ups need the extra intent-classification request.
-  const businessTerms = /sales|revenue|order|product|demand|forecast|procure|purchase|inventory|stock|delivery|supplier|বিক্রি|বিক্রয়|অর্ডার|পণ্য|চাহিদা|পূর্বাভাস|ক্রয়|কেনা|মজুত|স্টক|ডেলিভারি|সরবরাহকারী/i;
+  const businessTerms = /sales|revenue|turnover|earnings|sold|order|product|demand|forecast|procure|purchase|inventory|stock|delivery|supplier|how much|how many|show me|report|this week|last week|today|yesterday|koto|koita|kotogula|ajke|ei soptaho|ei mashe|বিক্রি|বিক্রয়|অর্ডার|পণ্য|চাহিদা|পূর্বাভাস|ক্রয়|কেনা|মজুত|স্টক|ডেলিভারি|সরবরাহকারী|কত|কয়টা|কয়টা|আজকে|গতকাল|এই সপ্তাহ|এই মাস|হিসাব/i;
   const followUp = /^(?:(?:and|also|what about|how about|then)\b|আর|তাহলে|গত|সেই|ওটা|ওই|এটার|এগুলো|আগের)/i.test(question.trim());
   const recentBusinessContext = history.slice(-6).some(message =>
     message.role === 'user' && businessTerms.test(message.content));
