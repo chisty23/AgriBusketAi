@@ -2267,7 +2267,7 @@ async function createProduct(event) {
     stockQuantity: Number(document.getElementById('new-product-stock')?.value)
   };
   if (!payload.name || !payload.category || !payload.detail
-      || !Number.isFinite(payload.price) || payload.price <= 0
+      || !Number.isFinite(payload.price) || payload.price <= 0 || payload.price > 10000000
       || !Number.isSafeInteger(payload.stockQuantity) || payload.stockQuantity < 0) {
     return notify('Enter valid product details, a positive price, and a whole-number opening stock count.');
   }
@@ -2538,7 +2538,7 @@ function renderProcurement() {
         </div>
         <div class="form-row">
           <div class="form-group"><label class="form-label" for="new-product-detail">Pack / product detail</label><input id="new-product-detail" class="form-input" maxlength="160" required /></div>
-          <div class="form-group"><label class="form-label" for="new-product-price">Price (Tk)</label><input id="new-product-price" class="form-input" type="number" min="0.01" step="0.01" required /></div>
+          <div class="form-group"><label class="form-label" for="new-product-price">Price (Tk)</label><input id="new-product-price" class="form-input" type="number" min="0.01" max="10000000" step="0.01" required /></div>
         </div>
         <div class="form-group"><label class="form-label" for="new-product-stock">Opening stock (units)</label><input id="new-product-stock" class="form-input" type="number" min="0" step="1" required /></div>
         <button class="primary" type="submit">Create product</button>
