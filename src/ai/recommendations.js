@@ -3,11 +3,16 @@ function recommendBasket(products, orders, budget, preferredProductIds) {
     throw new TypeError('budget must be a non-negative number.');
   }
   const frequency = new Map();
+  let hasPurchaseHistory = false;
   for (const order of orders) {
-    if (['Cancelled', 'Failed', 'Skipped'].includes(order.status)) continue;
+    if (order.status !== 'Delivered') continue;
     for (const item of order.items || []) {
       const id = item.productId || item.product_id || item.id;
-      frequency.set(id, (frequency.get(id) || 0) + Number(item.quantity || 0));
+      const quantity = Number(item.quantity || 0);
+      if (Number.isFinite(quantity) && quantity > 0) {
+        frequency.set(id, (frequency.get(id) || 0) + quantity);
+        hasPurchaseHistory = true;
+      }
     }
   }
 
@@ -37,7 +42,7 @@ function recommendBasket(products, orders, budget, preferredProductIds) {
     items,
     total: budget - remaining,
     remainingBudget: remaining,
-    basis: orders.length ? 'purchase_history_and_preferences' : 'preferences_only'
+    basis: hasPurchaseHistory ? 'purchase_history_and_preferences' : 'preferences_only'
   };
 }
 
