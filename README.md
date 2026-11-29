@@ -127,7 +127,7 @@ The `/api/health` endpoint checks Firestore connectivity and returns HTTP 503 wh
 
 The AI assistant uses OpenRouter only when both the key and model list are configured. The model classifies the question into a supported intent; the API builds the answer from Firestore records. The model does not receive business records. If model calls fail or are not configured, local English/Bangla intent matching is used.
 
-Login and registration throttles, plus the AI assistant limit, are process-local. They reduce basic abuse on a single Render instance but are not shared across multiple instances. Add a shared Redis-backed rate limiter before enabling horizontal scaling. Operations Managers can upload product photos from a phone or computer; the browser resizes them before sending them to the authenticated API, and the server validates file signatures before saving them to Firebase Storage.
+Login and registration throttles, plus the AI assistant limit, are process-local. They reduce basic abuse on a single Render instance but are not shared across multiple instances. Add a shared Redis-backed rate limiter before enabling horizontal scaling. Operations Managers can upload product photos from a phone or computer; the browser resizes them before sending them to the authenticated API, and the server validates file signatures before sending them to Cloudinary.
 
 ## Legacy data migration
 
@@ -144,7 +144,7 @@ The supplied `database.sql` is a demo schema/fixture, not an export of the expir
    ```
 
 3. Export/import Firebase Authentication users using Firebase CLI/Admin tools and the source project's password-hash parameters. If source records have plaintext passwords rather than compatible hashes, do not migrate them; require password resets.
-4. Product photos are stored in Firebase Storage. When migrating projects, copy the exact source bucket to the target bucket with a Cloud Storage transfer/`gcloud storage rsync`, preserving object metadata and download-token metadata.
+4. Product photos are stored in Cloudinary and their secure URLs are saved in Firestore. When migrating projects, retain access to the Cloudinary account or copy the images to the new image host and update product `image_url` values.
 5. Deploy `firestore.rules` and `firestore.indexes.json` to the target. Re-enable Email/Password, set authorized domains, and review API-key restrictions.
 6. Update `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_API_KEY`, Cloud Run service-account IAM, OpenRouter Secret Manager configuration, Hosting project selection, and Cloud Run deployment. The business logic and collection names do not need project-specific edits.
 7. Verify login, role claims, customer isolation, product stock, orders, deliveries, and AI data access in the target; then revoke source credentials only after sign-off.
