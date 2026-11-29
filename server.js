@@ -22,7 +22,7 @@ const { recommendProcurement } = require('./src/ai/procurement');
 const { analyzeInventory } = require('./src/ai/inventory');
 const { recommendBasket } = require('./src/ai/recommendations');
 const { groupDeliveriesByArea } = require('./src/ai/delivery');
-const { classifyBusinessQuestion, generateBusinessAnswer, isSimpleGreeting, smallTalkReply } = require('./src/ai/openrouter');
+const { classifyBusinessQuestion, generateBusinessAnswer, generateConversationalAnswer, conversationFallback, isSimpleGreeting } = require('./src/ai/openrouter');
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
@@ -1106,23 +1106,27 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
       language: bangla ? 'bn' : 'en'
     });
   }
-  const smallTalk = smallTalkReply(question.trim());
-  if (smallTalk) {
-    return res.json({
-      success: true,
-      answer: smallTalk.answer,
-      aiGenerated: false,
-      groundedData: null,
-      intent: 'conversation',
-      language: smallTalk.language
-    });
-  }
   const contextForIntent = [...history.filter(message => message.role === 'user').map(message => message.content), question.trim()].join(' ');
   const models = (process.env.OPENROUTER_MODELS || 'openai/gpt-4o-mini').split(',').map(model => model.trim()).filter(Boolean);
   const intent = await classifyBusinessQuestion(contextForIntent, {
     apiKey: process.env.OPENROUTER_API_KEY,
     models
   });
+  if (intent === 'unknown') {
+    const conversationalAnswer = await generateConversationalAnswer(question.trim(), {
+      apiKey: process.env.OPENROUTER_API_KEY,
+      models,
+      history
+    });
+    return res.json({
+      success: true,
+      answer: conversationalAnswer || conversationFallback(question.trim()),
+      aiGenerated: Boolean(conversationalAnswer),
+      groundedData: null,
+      intent: 'conversation',
+      language: bangla ? 'bn' : 'en'
+    });
+  }
   const result = await assistantFacts(intent);
   const groundedData = clean(result.data);
   const generatedAnswer = await generateBusinessAnswer(question.trim(), result.intent, groundedData, {

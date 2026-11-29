@@ -96,7 +96,7 @@ async function classifyBusinessQuestion(text, options) {
           messages: [
             {
               role: 'system',
-              content: `Classify the business question into one intent only: ${[...allowedIntents].join(', ')}. Return JSON exactly as {"intent":"..."}; never answer the business question.`
+              content: `Classify the user's latest message using the conversation context. Choose one intent only: ${[...allowedIntents].join(', ')}. Use unknown for greetings, small talk, feelings, opinions, general knowledge, jokes, personal conversation, and anything that is not asking about AgriBasket sales, top products, demand forecasts, procurement, inventory risks, or delivery groups. Use the conversation context only to understand follow-up references. Do not force ordinary conversation into a business intent. Return JSON exactly as {"intent":"..."}; never answer the question.`
             },
             { role: 'user', content: text }
           ]
@@ -156,4 +156,69 @@ async function generateBusinessAnswer(question, intent, data, options = {}) {
   return null;
 }
 
-module.exports = { classifyBusinessQuestion, generateBusinessAnswer, isSimpleGreeting, localIntent, smallTalkReply };
+
+async function generateConversationalAnswer(question, options = {}) {
+  const apiKey = options.apiKey;
+  const models = options.models || [];
+  if (!apiKey || !models.length) return null;
+
+  const history = Array.isArray(options.history)
+    ? options.history
+      .filter(message => message && ['user', 'assistant'].includes(message.role)
+        && typeof message.content === 'string' && message.content.trim())
+      .slice(-10)
+      .map(message => ({ role: message.role, content: message.content.trim().slice(0, 1500) }))
+    : [];
+  const banglaScript = /[\u0980-\u09FF]/.test(question);
+  const banglish = !banglaScript && /\b(ami|amar|tumi|tomar|tumar|kemon|ki|keno|valo|bhalo|acchi|achi|hobe|korbo|dhonnobad)\b/i.test(question);
+  const languageInstruction = banglaScript
+    ? 'Reply in natural, conversational Bangla using Bangla script.'
+    : banglish
+      ? 'Reply in natural Banglish using Romanized Bangla, matching the user.'
+      : 'Reply in natural, conversational English.';
+
+  const messages = [
+    {
+      role: 'system',
+      content: 'You are AgriBasket AI, a friendly conversational assistant for an agricultural business. Talk naturally like a helpful person, not like a rigid FAQ bot. You can respond to everyday conversation, feelings, opinions, greetings, follow-up questions, and general questions. Do not turn every topic into a business discussion or repeat a list of business features. Be warm but not overenthusiastic. Keep simple replies short; explain more when asked. Ask a relevant follow-up only when it helps the conversation. Be honest that you are an AI. For AgriBasket operational facts (sales, prices, stock, orders, procurement, deliveries), never invent data or claim actions; tell the user when verified business data is needed. ' + languageInstruction
+    },
+    ...history,
+    { role: 'user', content: question.trim().slice(0, 1000) }
+  ];
+
+  for (const model of models) {
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + apiKey,
+          'Content-Type': 'application/json',
+          'X-Title': 'AgriBasket AI'
+        },
+        signal: AbortSignal.timeout(options.timeoutMs || 18000),
+        body: JSON.stringify({ model, temperature: 0.75, max_tokens: 600, messages })
+      });
+      if (!response.ok) {
+        console.warn('OpenRouter conversation request failed with HTTP ' + response.status + ' for model ' + model + '.');
+        continue;
+      }
+      const result = await response.json();
+      const answer = result.choices && result.choices[0] && result.choices[0].message
+        && result.choices[0].message.content;
+      if (typeof answer === 'string' && answer.trim()) return answer.trim();
+    } catch (error) {
+      console.warn('OpenRouter conversation request failed for model ' + model + ': ' + error.name);
+    }
+  }
+  return null;
+}
+
+function conversationFallback(question) {
+  const bangla = /[\u0980-\u09FF]/.test(question);
+  const banglish = !bangla && /\b(ami|amar|tumi|tomar|tumar|kemon|ki|keno|valo|bhalo|acchi|achi|hobe|korbo|dhonnobad)\b/i.test(question);
+  if (bangla) return 'আমি এখন স্বাভাবিক কথোপকথনের সেবা পেতে পারছি না। একটু পরে আবার চেষ্টা করবেন?';
+  if (banglish) return 'Ekhon amar conversation service kaj korche na. Ektu pore abar try korben?';
+  return "I'm having trouble reaching my conversation service right now. Please try again in a moment.";
+}
+
+module.exports = { classifyBusinessQuestion, generateBusinessAnswer, generateConversationalAnswer, conversationFallback, isSimpleGreeting, localIntent, smallTalkReply };
