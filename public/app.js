@@ -2195,6 +2195,9 @@ async function loadDeliveryGroups() {
 }
 
 async function updateOrderStatus(orderId, newStatus) {
+  const existingOrder = allCustomerOrders.find(order => order.id === orderId);
+  if (newStatus === 'Cancelled' && existingOrder?.status === 'Failed'
+      && !confirm('Close this failed order only after the returned goods have been physically checked. The system will restore the ordered quantities to stock. Continue?')) return;
   try {
     const res = await apiFetch(`${API_BASE_URL}/api/orders/${orderId}/status`, {
       method: 'PUT',
