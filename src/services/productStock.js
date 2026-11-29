@@ -1,5 +1,6 @@
 function resolveProductStockUpdate(currentProduct, requestedStock, requestedQuantity) {
   if (!currentProduct || typeof currentProduct !== 'object') return null;
+  if (requestedStock === undefined && requestedQuantity === undefined) return {};
   const quantity = requestedQuantity === undefined ? currentProduct.stockQuantity : requestedQuantity;
   if (!Number.isSafeInteger(quantity) || quantity < 0) return null;
   if (requestedStock !== undefined && !['In stock', 'Low stock', 'Unavailable'].includes(requestedStock)) return null;
