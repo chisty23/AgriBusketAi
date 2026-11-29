@@ -2337,8 +2337,76 @@ async function saveStockReceipt() {
   }
 }
 
+async function prepareProductImage(file) {
+  if (!file) return null;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    throw new Error('Choose a JPG, PNG, or WebP image.');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Choose an image smaller than 15 MB.');
+  }
+
+  const bitmap = await createImageBitmap(file);
+  const maxSide = 1280;
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) {
+    bitmap.close?.();
+    throw new Error('This browser could not prepare the selected image.');
+  }
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+  if (!blob || blob.size > 5 * 1024 * 1024) {
+    throw new Error('The image could not be compressed below 5 MB. Choose another photo.');
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read the selected image.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function previewProductImage(input, previewId) {
+  const preview = document.getElementById(previewId);
+  const file = input.files?.[0];
+  if (!file) {
+    input._imagePromise = null;
+    if (preview) {
+      preview.removeAttribute('src');
+      preview.hidden = true;
+    }
+    return;
+  }
+
+  if (preview) preview.hidden = false;
+  input._imagePromise = prepareProductImage(file);
+  try {
+    const dataUrl = await input._imagePromise;
+    if (preview) preview.src = dataUrl;
+    input.dataset.imageReady = 'true';
+  } catch (error) {
+    input._imagePromise = null;
+    input.value = '';
+    input.dataset.imageReady = 'false';
+    if (preview) {
+      preview.removeAttribute('src');
+      preview.hidden = true;
+    }
+    notify(error.message);
+  }
+}
+
 async function createProduct(event) {
   if (event) event.preventDefault();
+  const imageInput = document.getElementById('new-product-image');
   const payload = {
     name: document.getElementById('new-product-name')?.value.trim(),
     category: document.getElementById('new-product-category')?.value.trim(),
@@ -2352,6 +2420,11 @@ async function createProduct(event) {
     return notify('Enter valid product details, a positive price, and a whole-number opening stock count.');
   }
   try {
+    if (imageInput?.files?.[0]) {
+      if (!imageInput._imagePromise) await previewProductImage(imageInput, 'new-product-image-preview');
+      if (!imageInput._imagePromise) return;
+      payload.imageDataUrl = await imageInput._imagePromise;
+    }
     const response = await apiFetch(`${API_BASE_URL}/api/products`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2404,6 +2477,12 @@ function editProduct(id) {
             <input id="product-edit-detail" class="form-input" maxlength="160" value="${escapeHtml(product.detail || '')}" />
           </div>
           <div class="form-group">
+            <label class="form-label" for="product-edit-image">Replace product photo (optional)</label>
+            <input id="product-edit-image" class="form-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onchange="previewProductImage(this,'product-edit-image-preview')" />
+            <img id="product-edit-image-preview" alt="Product photo preview" ${product.image_url ? `src="${escapeHtml(product.image_url)}"` : ''} ${product.image_url ? '' : 'hidden'} style="width:120px;height:100px;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-top:8px" />
+            <p class="footnote">Choose a new photo to replace the current one.</p>
+          </div>
+          <div class="form-group">
             <label class="form-label" for="product-edit-stock">Verified stock quantity (units)</label>
             <input id="product-edit-stock" class="form-input" type="number" min="0" max="9007199254740991" step="1" value="${product.stockQuantity === undefined ? '' : escapeHtml(product.stockQuantity)}" placeholder="Leave blank to keep current count" />
             <p class="footnote">Only enter a number after checking the physical stock. Leave blank to keep the existing count, including an unverified count.</p>
@@ -2442,6 +2521,16 @@ async function saveProductEdit(event, id) {
   const stockValue = document.getElementById('product-edit-stock')?.value.trim() || '';
   const stockStatus = document.getElementById('product-edit-status')?.value || '';
   const update = { name, category, detail, price };
+  const imageInput = document.getElementById('product-edit-image');
+  if (imageInput?.files?.[0]) {
+    try {
+      if (!imageInput._imagePromise) await previewProductImage(imageInput, 'product-edit-image-preview');
+      if (!imageInput._imagePromise) return;
+      update.imageDataUrl = await imageInput._imagePromise;
+    } catch (error) {
+      return notify(error.message);
+    }
+  }
   if (stockValue !== '') update.stockQuantity = Number(stockValue);
   if (stockStatus) update.stock = stockStatus;
   const existingProduct = products.find(item => item.id === id);
@@ -2665,6 +2754,12 @@ function renderProcurement() {
           <div class="form-group"><label class="form-label" for="new-product-price">Price (Tk)</label><input id="new-product-price" class="form-input" type="number" min="0.01" max="10000000" step="0.01" required /></div>
         </div>
         <div class="form-group"><label class="form-label" for="new-product-stock">Opening stock (units)</label><input id="new-product-stock" class="form-input" type="number" min="0" step="1" required /></div>
+        <div class="form-group">
+          <label class="form-label" for="new-product-image">Product photo (optional)</label>
+          <input id="new-product-image" class="form-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onchange="previewProductImage(this,'new-product-image-preview')" />
+          <p class="footnote">Choose a photo from your phone or computer. JPG, PNG, or WebP. Images are resized before upload.</p>
+          <img id="new-product-image-preview" alt="Product photo preview" hidden style="width:120px;height:100px;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-top:8px" />
+        </div>
         <button class="primary" type="submit">Create product</button>
       </form>
     </section>
@@ -2693,20 +2788,12 @@ function renderProcurement() {
     </div>
     <section class="panel" style="margin-top:20px">
       <h2>Product catalogue management</h2>
-      <form class="form-row" onsubmit="createProduct(event)">
-        <input id="new-product-name" class="form-input" placeholder="Product name" maxlength="100" autocomplete="off" required />
-        <input id="new-product-category" class="form-input" placeholder="Category" maxlength="60" autocomplete="off" required />
-        <input id="new-product-detail" class="form-input" placeholder="Pack / detail" maxlength="160" autocomplete="off" required />
-        <input id="new-product-price" class="form-input" type="number" min="0.01" max="10000000" step="0.01" placeholder="Selling price (Tk)" required />
-        <input id="new-product-stock" class="form-input" type="number" min="0" max="9007199254740991" step="1" placeholder="Opening stock (units)" aria-label="Opening stock quantity in units" required />
-        <button class="primary" type="submit">Add product</button>
-      </form>
-      <p class="footnote">Enter the physical opening stock count. Products with unknown stock cannot be ordered.</p>
+      <p class="footnote">Add and update products above. Enter a verified physical stock count before customers can order an item.</p>
       <div class="table-wrap" style="margin-top:12px">
         <table>
           <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>${products.map(product => `<tr>
-            <td>${escapeHtml(product.name)}</td><td>${escapeHtml(product.category)}</td>
+            <td><div style="display:flex;align-items:center;gap:8px">${product.image_url ? `<img src="${escapeHtml(product.image_url)}" alt="" loading="lazy" style="width:42px;height:42px;object-fit:cover;border-radius:8px" />` : ''}<span>${escapeHtml(product.name)}</span></div></td><td>${escapeHtml(product.category)}</td>
             <td>${money(product.price)}</td><td>${Number.isSafeInteger(product.stockQuantity) ? product.stockQuantity : 'Unverified'} <small class="detail">${escapeHtml(product.stock || (Number.isSafeInteger(product.stockQuantity) ? (product.stockQuantity === 0 ? 'Unavailable' : 'In stock') : 'Unknown'))}</small></td>
             <td><span class="tag ${product.active === false ? 'warn' : 'ok'}">${product.active === false ? 'Inactive' : 'Active'}</span></td>
             <td><button class="outline" onclick="editProduct(${jsArg(product.id)})">Edit</button>
