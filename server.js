@@ -6,7 +6,7 @@ const { auth, db, projectId } = require('./src/firebase');
 const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, listOrdersSince } = require('./src/repositories/firestore');
 const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
 const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('./src/services/orderInventory');
-const { isActiveCourierProfile, validateDeliveryCompletion, failedDeliveryRetryUpdates } = require('./src/services/deliveryAccess');
+const { isActiveCourierProfile, validateDeliveryAssignment, validateDeliveryCompletion, failedDeliveryRetryUpdates } = require('./src/services/deliveryAccess');
 const { resolveProductStockUpdate } = require('./src/services/productStock');
 const { canDeleteAccount } = require('./src/services/accountDeletion');
 const { isAuthorizedProfile } = require('./src/services/profileAccess');
@@ -908,18 +908,19 @@ app.put('/api/deliveries/:id/assignment', requireAuth, requireRole('operations')
 
   const ref = db.collection(collections.deliveries).doc(req.params.id);
   let failure = null;
+  const orderRef = db.collection(collections.orders).doc(req.params.id);
   await db.runTransaction(async transaction => {
     failure = null;
-    const snapshot = await transaction.get(ref);
-    if (!snapshot.exists) {
-      failure = { status: 404, message: 'Delivery not found.' };
+    const [snapshot, orderSnapshot] = await transaction.getAll(ref, orderRef);
+    const assignmentError = validateDeliveryAssignment(
+      snapshot.exists ? { ...snapshot.data(), id: snapshot.id } : null,
+      orderSnapshot.exists ? { ...orderSnapshot.data(), id: orderSnapshot.id } : null
+    );
+    if (assignmentError) {
+      failure = assignmentError;
       return;
     }
     const delivery = snapshot.data();
-    if (!['Queued', 'Dispatched'].includes(delivery.status)) {
-      failure = { status: 409, message: 'Only queued or dispatched deliveries can be assigned.' };
-      return;
-    }
     transaction.update(ref, {
       assignedCourierUid: courierUid.trim(),
       assignedCourierName: courierProfile.full_name || courierAccount.displayName || courierAccount.email,
