@@ -11,13 +11,13 @@ function analyzeInventory(products, stockLots, options) {
     const expiry = lot.expiryDate && new Date(lot.expiryDate);
     if (!expiry || Number.isNaN(expiry.getTime())) return [];
     const daysUntilExpiry = Math.ceil((expiry.getTime() - now.getTime()) / 86400000);
-    if (daysUntilExpiry < 0 || daysUntilExpiry > 14) return [];
+    if (daysUntilExpiry > 14) return [];
     return [{
       productId: lot.productId,
       lotId: lot.id,
       daysUntilExpiry,
       quantity: Number.isFinite(lot.quantity) ? lot.quantity : null,
-      risk: daysUntilExpiry <= 3 ? 'high' : daysUntilExpiry <= 7 ? 'medium' : 'low'
+      risk: daysUntilExpiry < 0 ? 'expired' : daysUntilExpiry <= 3 ? 'high' : daysUntilExpiry <= 7 ? 'medium' : 'low'
     }];
   });
 
