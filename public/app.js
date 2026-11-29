@@ -935,16 +935,23 @@ function setSchedule(s) {
 // 8. PAGE RENDERING FUNCTIONS
 // ----------------------------------------------------------------------------
 
-function renderCatalogue() {
-  const cats = ['All', ...new Set(products
-    .filter(product => product.active !== false && typeof product.category === 'string' && product.category.trim())
-    .map(product => product.category.trim())
-    .sort((a, b) => a.localeCompare(b)))];
+function renderCatalogueProducts() {
+  const grid = document.getElementById('catalogue-products');
+  if (!grid) return;
   const list = products.filter(p =>
     p.active !== false &&
     (category === 'All' || p.category === category) &&
     (`${p.name} ${p.category} ${p.detail}`.toLowerCase().includes(query.toLowerCase()))
   );
+  grid.innerHTML = list.map(p => productCard(p)).join('')
+    || '<div class="panel">No products match that search.</div>';
+}
+
+function renderCatalogue() {
+  const cats = ['All', ...new Set(products
+    .filter(product => product.active !== false && typeof product.category === 'string' && product.category.trim())
+    .map(product => product.category.trim())
+    .sort((a, b) => a.localeCompare(b)))];
 
   app.innerHTML = `
     <div class="catalogue-top">
@@ -953,16 +960,15 @@ function renderCatalogue() {
         <h1 class="page-title">Catalogue</h1>
         <p class="subhead">${escapeHtml(currentUser.delivery_area || 'Mirpur 10')} cluster <span> · </span> active products <span> · </span> prices set by the operator</p>
       </div>
-      <input class="search" aria-label="Search staples" placeholder="⌕  Search staples" value="${escapeHtml(query)}" oninput="query=this.value;renderCatalogue()" />
+      <input class="search" aria-label="Search staples" placeholder="⌕  Search staples" value="${escapeHtml(query)}" oninput="query=this.value;renderCatalogueProducts()" />
     </div>
     <div class="categories">
       ${cats.map(c => `<button class="chip ${category === c ? 'active' : ''}" onclick="setCategory(decodeURIComponent('${encodeURIComponent(c).replaceAll("'", '%27')}'))">${escapeHtml(c)}</button>`).join('')}
     </div>
-    <div class="grid">
-      ${list.map(p => productCard(p)).join('') || '<div class="panel">No products match that search.</div>'}
-    </div>
+    <div class="grid" id="catalogue-products"></div>
     <p class="footnote">Choose a schedule preference for this order. Each checkout creates one order.</p>
   `;
+  renderCatalogueProducts();
 }
 
 function productCard(p) {
