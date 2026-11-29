@@ -62,6 +62,11 @@ The `ux-and-product-management-fixes` branch contains these targeted changes:
 - Customer order history shows courier failure reasons and displays the real order status; pause/skip controls are removed because recurring orders are not active.
 - Courier completion is rejected if its linked order is missing, mismatched, or not in the Dispatched state.
 - Failed token refresh clears the expired session and returns the user to sign-in instead of leaving a stale signed-in interface.
+- Temporary profile API failures no longer erase a saved login session; the UI returns to guest mode with a retry message while retaining the token, and clears the session only for authorization failures.
+- Operations order-status updates validate and save optional outcome notes instead of referencing an undeclared variable.
+- Failed deliveries remain non-terminal for account deletion until Operations retries them or closes them after checking returned stock.
+- Assigning a legacy delivery stop now writes its matching order ID, so courier completion can validate the delivery/order link.
+- Local AI intent matching checks demand-forecast phrases before the broader high-demand/top-products rule.
 - If courier choices fail to load, Operations can still see the delivery stops.
 - Only the assigned courier can complete a dispatched delivery; the linked order and delivery status are updated together.
 - Basket and procurement recommendations reject malformed stock counts instead of treating fractional or negative counts as unlimited stock.
