@@ -1263,12 +1263,12 @@ function renderOrders() {
     itemsHtml = lastOrder.rawItems.map(it => {
       const name = it.productName || it.product_name || it.name || it.productId || it.product_id;
       const detail = it.detail ? it.detail : '';
-      return `${escapeHtml(name)}${detail ? ', ' + escapeHtml(detail) : ''} × ${it.quantity}`;
+      return `${escapeHtml(name)}${detail ? ', ' + escapeHtml(detail) : ''} × ${escapeHtml(it.quantity)}`;
     }).join('<br>');
   } else if (entries.length) {
     itemsHtml = entries.map(([id, q]) => {
       const prod = products.find(p => p.id === id);
-      return prod ? `${escapeHtml(prod.name)}, ${escapeHtml(prod.detail)} × ${q}` : `Item #${id} × ${q}`;
+      return prod ? `${escapeHtml(prod.name)}, ${escapeHtml(prod.detail)} × ${q}` : `Item #${escapeHtml(id)} × ${escapeHtml(q)}`;
     }).join('<br>');
   } else {
     itemsHtml = 'Items for the next cycle will appear here.';
@@ -1293,13 +1293,15 @@ function renderOrders() {
         </div>
         <span class="status">${escapeHtml(lastOrder.status)}</span>
       </header>
-      <div class="timeline">
-        ${steps.map((s, i) => `
-          <div class="step ${i <= activeIdx ? 'done' : ''}">
-            <span class="dot"></span>${s}
-          </div>
-        `).join('')}
-      </div>
+      ${lastOrder.status === 'Cancelled'
+        ? '<div class="callout">This order was cancelled. It will not be delivered.</div>'
+        : `<div class="timeline">
+            ${steps.map((s, i) => `
+              <div class="step ${i <= activeIdx ? 'done' : ''}">
+                <span class="dot"></span>${s}
+              </div>
+            `).join('')}
+          </div>`}
       <div class="small-label">In this delivery</div>
       <div class="detail">
         ${itemsHtml}
