@@ -152,6 +152,22 @@ test('basket recommendations stay within budget and delivery grouping uses area 
   ], 100, []);
   assert.equal(deliveredHistory.basis, 'purchase_history');
   assert.deepEqual(deliveredHistory.items.map(item => item.productId), ['rice']);
+  const malformedHistory = recommendBasket([
+    { id: 'rice', price: 100, stockQuantity: 5 },
+    { id: 'dal', price: 50, stockQuantity: 5 }
+  ], [{
+    status: 'Delivered',
+    items: [
+      { productId: ' rice ', quantity: 2 },
+      { productId: 'dal', quantity: '500' },
+      { productId: 'dal', quantity: 1.5 },
+      { productId: 'dal', quantity: -4 },
+      { productId: 'dal', quantity: Number.MAX_SAFE_INTEGER },
+      { productId: 'dal', quantity: 1 }
+    ]
+  }], 100, []);
+  assert.equal(malformedHistory.basis, 'purchase_history');
+  assert.deepEqual(malformedHistory.items.map(item => item.productId), ['rice', 'dal']);
 
   const result = recommendBasket([
     { id: 'rice', price: 420, stockQuantity: 2 },
