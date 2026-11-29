@@ -29,8 +29,10 @@ function forecastDemand(orders, productIds, options) {
     for (const item of order.items || []) {
       const id = String(item.productId || item.product_id || item.id || '').trim();
       const quantity = item.quantity;
-      if (totals.has(id) && Number.isSafeInteger(quantity) && quantity > 0) {
-        totals.set(id, totals.get(id) + quantity);
+      const currentUnits = totals.get(id);
+      if (totals.has(id) && Number.isSafeInteger(quantity) && quantity > 0
+          && Number.isSafeInteger(currentUnits + quantity)) {
+        totals.set(id, currentUnits + quantity);
         activeWeeksByProduct.get(id).add(weekIndex);
       }
     }
