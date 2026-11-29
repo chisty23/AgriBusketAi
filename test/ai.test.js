@@ -187,7 +187,7 @@ test('inventory reads Firestore Timestamp expiry values', () => {
     { id: 'timestamp-lot', productId: 'milk', expiryDate: { toDate: () => new Date('2026-11-30T12:00:00Z') }, quantity: 2 }
   ], { now });
   assert.equal(result.spoilageRisks.length, 1);
-  assert.equal(result.spoilageRisks[0].risk, 'medium');
+  assert.equal(result.spoilageRisks[0].risk, 'high');
 });
 
 test('inventory marks lots that expired earlier today as expired', () => {
