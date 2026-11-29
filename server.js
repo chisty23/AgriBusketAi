@@ -620,12 +620,11 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
       updatedAt: Timestamp.now()
     };
     transaction.create(orderRef, data);
-    const route = data.deliveryArea.includes('11') ? 'Route B' : 'Route A';
     transaction.create(deliveryRef, {
       id: deliveryRef.id,
       orderId: orderRef.id,
       customerId: req.auth.uid,
-      clusterRoute: route,
+      clusterRoute: data.deliveryArea,
       clusterArea: data.deliveryArea,
       address: data.deliveryAddress,
       customerPhone: profile.phone,
