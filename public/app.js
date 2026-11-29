@@ -1268,6 +1268,7 @@ function renderOrders() {
       <div class="detail">
         ${itemsHtml}
       </div>
+      ${lastOrder.status === 'Failed' ? `<div class="callout" style="margin-top:14px">Delivery failed: ${escapeHtml(lastOrder.outcomeNote || 'Please contact the store for details.')}</div>` : ''}
       <div class="order-meta" style="margin-top:14px">
         ${escapeHtml(lastOrder.schedule)} · <span id="orders-user-address">${currentUser ? escapeHtml(currentUser.delivery_address) : 'Delivery address'}</span> · ${money(lastOrder.total)} · pay on delivery
       </div>
@@ -1285,7 +1286,7 @@ function renderOrders() {
           <strong>${escapeHtml(ord.id)}</strong>
           <p class="detail">${escapeHtml(ord.date)}</p>
           <span class="tag ${ord.c || (ord.status === 'Delivered' ? 'good' : (ord.status === 'Failed' || ord.status === 'Cancelled') ? 'warn' : '')}">${escapeHtml(ord.status)}</span>
-          ${ord.status === 'Failed' ? '<p class="item-detail">Not at the address. Order was not left.</p>' : ''}
+          ${ord.status === 'Failed' ? `<p class="item-detail">Delivery failed: ${escapeHtml(ord.outcomeNote || 'Contact the store for details.')}</p>` : ''}
           ${ord.total ? `<p class="item-detail">${money(ord.total)}</p>` : ''}
         </div>
       `).join('')}
@@ -2064,6 +2065,7 @@ async function loadUserOrdersFromMySQL() {
       lastOrder = {
         id: latest.id,
         status: latest.status || 'Received',
+        outcomeNote: latest.outcomeNote || '',
         cycleStatus: latest.cycleStatus || 'Active',
         date: formattedDate,
         items: itemsMap,
@@ -2076,6 +2078,7 @@ async function loadUserOrdersFromMySQL() {
         id: ord.id,
         date: new Date(ord.createdAt || ord.created_at || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + (ord.schedule ? ord.schedule.toLowerCase() : 'weekly'),
         status: ord.status,
+        outcomeNote: ord.outcomeNote || '',
         total: ord.totalAmount ?? ord.total_amount,
         c: ord.status === 'Delivered' ? 'good' : (ord.status === 'Failed' || ord.status === 'Cancelled') ? 'warn' : ''
       }));
