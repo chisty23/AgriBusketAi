@@ -2230,25 +2230,73 @@ async function createProduct(event) {
   }
 }
 
-async function editProduct(id) {
+function editProduct(id) {
   const product = products.find(item => item.id === id);
   if (!product) return;
-  const name = window.prompt('Product name', product.name);
-  if (name === null) return;
-  const category = window.prompt('Category', product.category);
-  if (category === null) return;
-  const detail = window.prompt('Pack / product detail', product.detail);
-  if (detail === null) return;
-  const priceValue = window.prompt('Unit price (Tk)', String(product.price));
-  if (priceValue === null) return;
-  const price = Number(priceValue);
-  const stockValue = window.prompt('Numeric stock units (blank leaves current value unchanged)', product.stockQuantity ?? '');
-  if (stockValue === null) return;
-  const update = { name: name.trim(), category: category.trim(), detail: detail.trim(), price };
-  if (stockValue.trim()) update.stockQuantity = Number(stockValue);
-  if (!update.name || !update.category || !Number.isFinite(price) || price <= 0
-      || (update.stockQuantity !== undefined && (!Number.isInteger(update.stockQuantity) || update.stockQuantity < 0))) {
-    return notify('Enter non-empty product fields, a positive price, and a non-negative integer stock quantity.');
+  closeProductEdit();
+  app.insertAdjacentHTML('beforeend', `
+    <div id="product-edit-modal" role="dialog" aria-modal="true" aria-labelledby="product-edit-title"
+      style="position:fixed;inset:0;z-index:50;background:rgba(15,30,20,.58);display:grid;place-items:center;padding:16px;overflow:auto">
+      <section class="panel" style="width:min(560px,100%);max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.22)">
+        <div class="panel-head">
+          <div>
+            <h2 id="product-edit-title">Edit product</h2>
+            <span class="detail">Update catalogue details and, if verified, the physical stock count.</span>
+          </div>
+          <button type="button" class="outline" aria-label="Close product editor" onclick="closeProductEdit()">✕</button>
+        </div>
+        <form id="product-edit-form" onsubmit="saveProductEdit(event, '${escapeHtml(id)}')">
+          <div class="form-group">
+            <label class="form-label" for="product-edit-name">Product name *</label>
+            <input id="product-edit-name" class="form-input" maxlength="100" value="${escapeHtml(product.name)}" required />
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="product-edit-category">Category *</label>
+              <input id="product-edit-category" class="form-input" maxlength="60" value="${escapeHtml(product.category)}" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="product-edit-price">Unit price (Tk) *</label>
+              <input id="product-edit-price" class="form-input" type="number" min="0.01" max="10000000" step="0.01" value="${escapeHtml(product.price)}" required />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="product-edit-detail">Pack / product detail</label>
+            <input id="product-edit-detail" class="form-input" maxlength="160" value="${escapeHtml(product.detail || '')}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="product-edit-stock">Verified stock quantity (units)</label>
+            <input id="product-edit-stock" class="form-input" type="number" min="0" max="9007199254740991" step="1" value="${product.stockQuantity === undefined ? '' : escapeHtml(product.stockQuantity)}" placeholder="Leave blank to keep current count" />
+            <p class="footnote">Only enter a number after checking the physical stock. Leave blank to keep the existing count, including an unverified count.</p>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:18px">
+            <button type="button" class="outline" onclick="closeProductEdit()">Cancel</button>
+            <button type="submit" class="primary">Save product</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  `);
+  document.getElementById('product-edit-name')?.focus();
+}
+
+function closeProductEdit() {
+  document.getElementById('product-edit-modal')?.remove();
+}
+
+async function saveProductEdit(event, id) {
+  event.preventDefault();
+  const name = document.getElementById('product-edit-name')?.value.trim() || '';
+  const category = document.getElementById('product-edit-category')?.value.trim() || '';
+  const detail = document.getElementById('product-edit-detail')?.value.trim() || '';
+  const price = Number(document.getElementById('product-edit-price')?.value);
+  const stockValue = document.getElementById('product-edit-stock')?.value.trim() || '';
+  const update = { name, category, detail, price };
+  if (stockValue !== '') update.stockQuantity = Number(stockValue);
+  if (!name || name.length > 100 || !category || category.length > 60 || detail.length > 160
+      || !Number.isFinite(price) || price <= 0 || price > 10000000
+      || (update.stockQuantity !== undefined && (!Number.isSafeInteger(update.stockQuantity) || update.stockQuantity < 0))) {
+    return notify('Check the product fields, price, and stock quantity.');
   }
   try {
     const response = await apiFetch(`${API_BASE_URL}/api/products/${encodeURIComponent(id)}`, {
@@ -2257,6 +2305,7 @@ async function editProduct(id) {
       body: JSON.stringify(update)
     });
     await readApiResponse(response);
+    closeProductEdit();
     await loadProductsFromMySQL();
     notify('Product updated.');
     renderProcurement();
