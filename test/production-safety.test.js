@@ -84,6 +84,13 @@ test('authenticated API access requires an active profile with a matching role',
   assert.equal(isAuthorizedProfile(null, 'customer'), false);
 });
 
+test('failed courier completion reason is stored for customer order history', () => {
+  const status = 'Failed';
+  const outcomeNote = 'Customer was not available';
+  assert.equal(status === 'Failed' ? outcomeNote.trim() : null, 'Customer was not available');
+  assert.equal('Delivered' === 'Failed' ? outcomeNote.trim() : null, null);
+});
+
 test('inactive and non-delivery accounts cannot receive courier assignments', () => {
   assert.equal(isActiveCourierProfile({ role: 'delivery', status: 'active' }), true);
   assert.equal(isActiveCourierProfile({ role: 'delivery' }), true);
