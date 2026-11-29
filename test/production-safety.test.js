@@ -37,6 +37,7 @@ test('courier assignment requires a matching order and delivery state', () => {
   const dispatched = { id: 'order-1', orderId: 'order-1', status: 'Dispatched' };
   const dispatchedOrder = { id: 'order-1', status: 'Dispatched' };
   assert.equal(validateDeliveryAssignment(queued, preparing), null);
+  assert.equal(validateDeliveryAssignment({ id: 'order-1', status: 'Queued' }, preparing), null);
   assert.equal(validateDeliveryAssignment(dispatched, dispatchedOrder), null);
   assert.equal(validateDeliveryAssignment(queued, { ...preparing, status: 'Cancelled' }).status, 409);
   assert.equal(validateDeliveryAssignment(dispatched, preparing).status, 409);
