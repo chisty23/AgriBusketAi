@@ -409,3 +409,26 @@ test('OpenRouter assistant generates a natural answer grounded in supplied busin
 test('OpenRouter answer generation safely falls back when no key is configured', async () => {
   assert.equal(await generateBusinessAnswer('hello', 'unknown', null, { models: ['openai/gpt-4o-mini'] }), null);
 });
+
+test('small talk replies naturally in English, Bangla, and Banglish', () => {
+  const { smallTalkReply } = require('../src/ai/openrouter');
+  assert.match(smallTalkReply('How are you?').answer, /doing well/i);
+  assert.match(smallTalkReply('what about you').answer, /AgriBasket AI/);
+  assert.match(smallTalkReply('তোমার কি খবর').answer, /আমি ভালো আছি/);
+  assert.match(smallTalkReply('তমার কি খবর').answer, /আমি ভালো আছি/);
+  assert.match(smallTalkReply('tumar ki khobor').answer, /Ami bhalo achi/);
+  assert.match(smallTalkReply('ধন্যবাদ').answer, /আপনাকেও ধন্যবাদ/);
+  assert.match(smallTalkReply('Who are you?').answer, /AgriBasket AI/);
+});
+
+test('small talk matching does not swallow business questions', () => {
+  const { smallTalkReply } = require('../src/ai/openrouter');
+  for (const question of [
+    'How are sales?',
+    'What about your sales?',
+    'তোমার কি খবর, চালের মজুত কত?',
+    'what is the stock of rice?'
+  ]) {
+    assert.equal(smallTalkReply(question), null, question);
+  }
+});

@@ -22,7 +22,7 @@ const { recommendProcurement } = require('./src/ai/procurement');
 const { analyzeInventory } = require('./src/ai/inventory');
 const { recommendBasket } = require('./src/ai/recommendations');
 const { groupDeliveriesByArea } = require('./src/ai/delivery');
-const { classifyBusinessQuestion, generateBusinessAnswer, isSimpleGreeting } = require('./src/ai/openrouter');
+const { classifyBusinessQuestion, generateBusinessAnswer, isSimpleGreeting, smallTalkReply } = require('./src/ai/openrouter');
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
@@ -1104,6 +1104,17 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
       groundedData: null,
       intent: 'conversation',
       language: bangla ? 'bn' : 'en'
+    });
+  }
+  const smallTalk = smallTalkReply(question.trim());
+  if (smallTalk) {
+    return res.json({
+      success: true,
+      answer: smallTalk.answer,
+      aiGenerated: false,
+      groundedData: null,
+      intent: 'conversation',
+      language: smallTalk.language
     });
   }
   const contextForIntent = [...history.filter(message => message.role === 'user').map(message => message.content), question.trim()].join(' ');

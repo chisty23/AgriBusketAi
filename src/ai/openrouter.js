@@ -19,11 +19,59 @@ function localIntent(text) {
   return 'unknown';
 }
 
-function isSimpleGreeting(text) {
-  const value = String(text || '').trim().toLowerCase()
-    .replace(/[.!?,،؟。]+$/g, '')
+function normalizeConversationText(text) {
+  return String(text || '').trim().toLowerCase()
+    .replace(/[.!?,،؟。।]+$/g, '')
     .replace(/\s+/g, ' ');
+}
+
+function isSimpleGreeting(text) {
+  const value = normalizeConversationText(text);
   return /^(?:hi|hello|hey|hiya|howdy|good morning|good afternoon|good evening|assalamu alaikum|salam|হাই|হ্যালো|আসসালামু আলাইকুম|সালাম)(?: there)?$/.test(value);
+}
+
+function smallTalkReply(text) {
+  const value = normalizeConversationText(text);
+  const banglaScript = /[\u0980-\u09FF]/.test(value);
+  const banglish = !banglaScript && /^(?:tomar|tumar|tmr|tumi|kemon|valo|bhalo|dhonnobad)/.test(value);
+
+  if (/^(?:how are you|how're you|how are things|what's up|whats up|what about you|and you)$/.test(value)) {
+    return {
+      answer: "I'm doing well, thanks for asking! I'm AgriBasket AI, here to help with agricultural business operations.",
+      language: 'en'
+    };
+  }
+  if (/^(?:তোমার কি খবর|তোমার কী খবর|তমার কি খবর|তমার কী খবর|তুমি কেমন আছো|তুমি কেমন আছ|কেমন আছো|কেমন আছ|তুমি ভালো আছো|তুমি ভাল আছো)$/.test(value)) {
+    return {
+      answer: 'আমি ভালো আছি, ধন্যবাদ! আমি AgriBasket AI। কৃষি ব্যবসার কাজেও সাহায্য করতে পারি।',
+      language: 'bn'
+    };
+  }
+  if (/^(?:tomar ki khobor|tumar ki khobor|tmr ki khobor|tumi kemon acho|kemon acho|tumi valo acho|tumi bhalo acho)$/.test(value)) {
+    return {
+      answer: 'Ami bhalo achi, dhonnobad! Ami AgriBasket AI. Krishi business-er kaj-eo shahajjo korte pari.',
+      language: 'en'
+    };
+  }
+  if (/^(?:thank you|thanks|thx|ধন্যবাদ|অনেক ধন্যবাদ|ধন্যবাদ তোমাকে|অনেক ধন্যবাদ তোমাকে|dhonnobad|onek dhonnobad)$/.test(value)) {
+    return {
+      answer: banglaScript
+        ? 'আপনাকেও ধন্যবাদ! আর কোনো বিষয়ে সাহায্য লাগলে বলুন।'
+        : banglish
+          ? 'Apnakeo dhonnobad! Ar kono shahajjo lagle bolben.'
+          : "You're welcome! Let me know if you need help with anything.",
+      language: banglaScript ? 'bn' : 'en'
+    };
+  }
+  if (/^(?:who are you|what are you|তুমি কে|আপনি কে|তোমার পরিচয় কি|তোমার পরিচয় কী|তুমি কী)$/.test(value)) {
+    return {
+      answer: banglaScript
+        ? 'আমি AgriBasket AI, কৃষি ব্যবসার বিক্রি, পণ্যের চাহিদা, ক্রয়, মজুত ও ডেলিভারি বিষয়ে সাহায্য করি।'
+        : "I'm AgriBasket AI, an assistant for sales, product demand, procurement, inventory, and delivery operations.",
+      language: banglaScript ? 'bn' : 'en'
+    };
+  }
+  return null;
 }
 
 async function classifyBusinessQuestion(text, options) {
@@ -73,7 +121,7 @@ async function generateBusinessAnswer(question, intent, data, options = {}) {
   const apiKey = options.apiKey;
   const models = options.models || [];
   if (!apiKey || !models.length) return null;
-  const bangla = /[\\u0980-\\u09FF]/.test(question);
+  const bangla = /[\u0980-\u09FF]/.test(question);
   const facts = JSON.stringify({ intent, data });
   const history = Array.isArray(options.history) ? options.history
     .filter(message => message && ['user', 'assistant'].includes(message.role)
@@ -83,7 +131,7 @@ async function generateBusinessAnswer(question, intent, data, options = {}) {
   const messages = [
     { role: 'system', content: 'You are AgriBasket’s helpful operations assistant. Reply like a knowledgeable colleague: natural, clear, direct, and conversational. Handle ordinary conversation, greetings, explanations and follow-up questions as well as operations questions. Use the user’s language; answer Bangla questions in Bangla. Remember the conversation context. Use only supplied Firestore facts for business numbers, stock, sales, dates, and operational claims. Never invent missing values, physical stock, quality inspections, supplier details, or completed actions. If data is missing or marked demo/sample, say so plainly. Explain what figures mean and suggest one practical next step when useful. Do not mention internal intent labels or raw JSON.' },
     ...history,
-    { role: 'user', content: question + '\\n\\nCurrent verified business context (the only source of business facts): ' + facts + '\\nIf the question is unrelated to business data, answer normally without forcing this context into the reply. Reply naturally in ' + (bangla ? 'Bangla' : 'English') + '.' }
+    { role: 'user', content: question + '\n\nCurrent verified business context (the only source of business facts): ' + facts + '\nIf the question is unrelated to business data, answer normally without forcing this context into the reply. Reply naturally in ' + (bangla ? 'Bangla' : 'English') + '.' }
   ];
   for (const model of models) {
     try {
@@ -108,4 +156,4 @@ async function generateBusinessAnswer(question, intent, data, options = {}) {
   return null;
 }
 
-module.exports = { classifyBusinessQuestion, generateBusinessAnswer, isSimpleGreeting, localIntent };
+module.exports = { classifyBusinessQuestion, generateBusinessAnswer, isSimpleGreeting, localIntent, smallTalkReply };
