@@ -30,10 +30,14 @@ function analyzeInventory(products, stockLots, options) {
     }];
   });
 
+  const lots = stockLots || [];
+  const lotsWithExpiry = lots.filter(lot => lot.expiryDate || lot.expiry_date).length;
   return {
     lowStock,
     spoilageRisks,
-    spoilageDataAvailable: (stockLots || []).some(lot => lot.expiryDate || lot.expiry_date)
+    stockLotCount: lots.length,
+    lotsMissingExpiry: lots.length - lotsWithExpiry,
+    spoilageDataAvailable: lotsWithExpiry > 0
   };
 }
 
