@@ -1127,7 +1127,7 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
   // Ordinary chat goes straight to generation. Only likely business questions
   // or clear follow-ups need the extra intent-classification request.
   const businessTerms = /sales|revenue|order|product|demand|forecast|procure|purchase|inventory|stock|delivery|supplier|বিক্রি|বিক্রয়|অর্ডার|পণ্য|চাহিদা|পূর্বাভাস|ক্রয়|কেনা|মজুত|স্টক|ডেলিভারি|সরবরাহকারী/i;
-  const followUp = /^(?:and|also|what about|how about|then|আর|তাহলে|গত|সেই|ওটা|ওই|এটার|এগুলো|আগের)\\b/i.test(question.trim());
+  const followUp = /^(?:(?:and|also|what about|how about|then)\b|আর|তাহলে|গত|সেই|ওটা|ওই|এটার|এগুলো|আগের)/i.test(question.trim());
   const recentBusinessContext = history.slice(-6).some(message =>
     message.role === 'user' && businessTerms.test(message.content));
   const shouldClassify = businessTerms.test(question) || (followUp && recentBusinessContext);
@@ -1151,12 +1151,11 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
   const result = await assistantFacts(intent);
   const groundedData = clean(result.data);
   const generatedAnswer = await generateBusinessAnswer(question.trim(), result.intent, groundedData, {
-    apiKey: process.env.OPENROUTER_API_KEY,
-    models,
-    providers,\n    history: [...history, { role: 'user', content: question.trim() }]
+    providers,
+    history: [...history, { role: 'user', content: question.trim() }]
   });
-  if (!generatedAnswer && process.env.OPENROUTER_API_KEY) {
-    return res.status(502).json({ success: false, message: 'The AI provider did not return an answer. Check the OpenRouter model, API key permissions, and Render logs, then try again.' });
+  if (!generatedAnswer && providers.length > 0) {
+    return res.status(502).json({ success: false, message: 'The AI providers did not return an answer. Check Groq/OpenRouter model access, API keys, and Render logs, then try again.' });
   }
   return res.json({
     success: true,
