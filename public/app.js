@@ -2315,6 +2315,9 @@ async function createProduct(event) {
 function editProduct(id) {
   const product = products.find(item => item.id === id);
   if (!product) return;
+  const currentStockLabel = product.stock || (Number.isSafeInteger(product.stockQuantity)
+    ? (product.stockQuantity === 0 ? 'Unavailable' : 'In stock')
+    : 'Unverified');
   closeProductEdit();
   app.insertAdjacentHTML('beforeend', `
     <div id="product-edit-modal" role="dialog" aria-modal="true" aria-labelledby="product-edit-title"
@@ -2354,7 +2357,7 @@ function editProduct(id) {
           <div class="form-group">
             <label class="form-label" for="product-edit-status">Availability label</label>
             <select id="product-edit-status" class="form-input">
-              <option value="">Keep current label</option>
+              <option value="">Keep current label: ${escapeHtml(currentStockLabel)}</option>
               <option value="In stock">In stock</option>
               <option value="Low stock">Low stock</option>
               <option value="Unavailable">Unavailable</option>
