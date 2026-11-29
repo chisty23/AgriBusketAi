@@ -925,6 +925,7 @@ app.put('/api/deliveries/:id/assignment', requireAuth, requireRole('operations')
     }
     const delivery = snapshot.data();
     transaction.update(ref, {
+      orderId: orderSnapshot.id,
       assignedCourierUid: courierUid.trim(),
       assignedCourierName: courierProfile.full_name || courierAccount.displayName || courierAccount.email,
       assignedAt: FieldValue.serverTimestamp(),
