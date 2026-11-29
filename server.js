@@ -27,6 +27,7 @@ const port = Number(process.env.PORT) || 3000;
 const allowedOrigins = new Set((process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000')
   .split(',').map(origin => origin.trim()).filter(Boolean));
 const allowedDeliveryAreas = new Set(['Mirpur 10', 'Mirpur 11', 'Dhanmondi', 'Gulshan', 'Uttara']);
+const allowedSubscriptionPlans = new Set(['Family Essentials Pantry Box', 'Student Quick-Prep Box', 'Premium Organic Grain Box', 'Bulk Monthly Staples Box']);
 
 const statusTransitions = {
   Received: new Set(['Confirmed', 'Cancelled']),
@@ -348,6 +349,9 @@ app.post('/api/profile', rateLimit({
   if (input.delivery_schedule !== undefined && !['Weekly', 'Bi-weekly', 'Monthly'].includes(input.delivery_schedule)) {
     return fail(res, 400, 'Delivery schedule must be Weekly, Bi-weekly, or Monthly.');
   }
+  if (input.subscription_plan !== undefined && !allowedSubscriptionPlans.has(input.subscription_plan)) {
+    return fail(res, 400, 'Select a supported subscription box.');
+  }
   if (input.delivery_area !== undefined && !allowedDeliveryAreas.has(input.delivery_area)) {
     return fail(res, 400, 'Select a supported delivery area.');
   }
@@ -360,7 +364,7 @@ app.post('/api/profile', rateLimit({
     full_name: input.full_name.trim(),
     email: input.email.trim(),
     phone: input.phone.trim(),
-    subscription_plan: typeof input.subscription_plan === 'string' ? input.subscription_plan : 'Family Essentials Pantry Box',
+    subscription_plan: input.subscription_plan || 'Family Essentials Pantry Box',
     delivery_schedule: typeof input.delivery_schedule === 'string' ? input.delivery_schedule : 'Weekly',
     delivery_address: input.delivery_address.trim(),
     delivery_area: typeof input.delivery_area === 'string' ? input.delivery_area : 'Mirpur 10',
@@ -435,6 +439,9 @@ app.put('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
       return fail(res, 400, 'Delivery schedule must be Weekly, Bi-weekly, or Monthly.');
     }
     update.delivery_schedule = input.delivery_schedule;
+  }
+  if (input.subscription_plan !== undefined && !allowedSubscriptionPlans.has(update.subscription_plan)) {
+    return fail(res, 400, 'Select a supported subscription box.');
   }
   if (input.delivery_area !== undefined && !allowedDeliveryAreas.has(update.delivery_area)) {
     return fail(res, 400, 'Select a supported delivery area.');
