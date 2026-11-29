@@ -22,7 +22,7 @@ const { recommendProcurement } = require('./src/ai/procurement');
 const { analyzeInventory } = require('./src/ai/inventory');
 const { recommendBasket } = require('./src/ai/recommendations');
 const { groupDeliveriesByArea } = require('./src/ai/delivery');
-const { classifyBusinessQuestion, generateBusinessAnswer, generateConversationalAnswer, conversationFallback, isSimpleGreeting } = require('./src/ai/openrouter');
+const { classifyBusinessQuestion, generateBusinessAnswer, generateConversationalAnswer, conversationFallback, localConversationalFallback, isSimpleGreeting } = require('./src/ai/openrouter');
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
@@ -1120,7 +1120,7 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
     });
     return res.json({
       success: true,
-      answer: conversationalAnswer || conversationFallback(question.trim()),
+      answer: conversationalAnswer || localConversationalFallback(question.trim()) || conversationFallback(question.trim()),
       aiGenerated: Boolean(conversationalAnswer),
       groundedData: null,
       intent: 'conversation',
