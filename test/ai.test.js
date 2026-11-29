@@ -115,6 +115,18 @@ test('procurement unit constraints must be whole numbers', () => {
   ], [{ id: 'rice', stockQuantity: 2 }], { packSize: 2.5 }), /Invalid procurement constraints/);
 });
 
+test('procurement refuses unsafe forecast and safety-stock totals', () => {
+  const result = recommendProcurement([
+    { productId: 'rice', forecastUnits: Number.MAX_SAFE_INTEGER, status: 'forecast' },
+    { productId: 'dal', forecastUnits: -1, status: 'forecast' }
+  ], [
+    { id: 'rice', stockQuantity: 0 },
+    { id: 'dal', stockQuantity: 0 }
+  ], { safetyStock: 1 });
+  assert.deepEqual(result.map(item => item.status), ['invalid_forecast', 'invalid_forecast']);
+  assert.deepEqual(result.map(item => item.recommendedUnits), [null, null]);
+});
+
 test('inventory reports spoilage only when expiry dates exist', () => {
   const now = new Date('2026-11-29T00:00:00Z');
   const products = [{ id: 'onion', stock: 'Low stock' }];
