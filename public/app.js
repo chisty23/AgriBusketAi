@@ -2495,9 +2495,15 @@ function renderProcurement() {
 
 function renderDeliveries() {
   const stops = liveDeliveries;
-
-  const routeA = stops.filter(s => (s.clusterRoute || s.cluster_route) === 'Route A');
-  const routeB = stops.filter(s => (s.clusterRoute || s.cluster_route) === 'Route B');
+  const areaMap = new Map();
+  for (const stop of stops) {
+    const area = String(stop.clusterArea || stop.cluster_area || stop.clusterRoute || stop.cluster_route || 'Area not set').trim();
+    if (!areaMap.has(area)) areaMap.set(area, []);
+    areaMap.get(area).push(stop);
+  }
+  const areaGroups = [...areaMap.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([area, areaStops]) => ({ area, stops: areaStops }));
 
   const renderStopRow = (r) => {
     let actionsHtml = '';
@@ -2550,19 +2556,16 @@ function renderDeliveries() {
     ${currentUser.role === 'operations' ? `<button class="outline" onclick="loadDeliveryGroups()">Group stops by area</button>` : ''}
     ${deliveryGroups ? `<div class="callout">${escapeHtml(deliveryGroups.limitation)} ${deliveryGroups.groups.map(group => `${escapeHtml(group.area)} (${group.deliveryIds.length})`).join(', ')}</div>` : ''}
     <div class="panel" style="margin-top:22px">
-      <div class="section-bar" style="margin-top:0">
-        <div><h2>Mirpur 10</h2><span class="detail">${routeA.length} assigned stops</span></div>
-        <span class="tag">Route A</span>
-      </div>
-      ${routeA.map(renderStopRow).join('') || '<p class="detail">No Route A deliveries.</p>'}
-
-      <div class="section-bar" style="margin-top:20px">
-        <div><h2>Mirpur 11</h2><span class="detail">${routeB.length} assigned stops</span></div>
-        <span class="tag">Route B</span>
-      </div>
-      ${routeB.map(renderStopRow).join('') || '<p class="detail">No Route B deliveries.</p>'}
-
-      <div class="callout" style="margin-top:16px">Only authenticated delivery staff can update dispatched stops.</div>
+      ${areaGroups.map(({ area, stops: areaStops }) => `
+        <section>
+          <div class="section-bar" style="margin-top:0">
+            <div><h2>${escapeHtml(area)}</h2><span class="detail">${areaStops.length} delivery stops</span></div>
+            <span class="tag">Area</span>
+          </div>
+          ${areaStops.map(renderStopRow).join('')}
+        </section>
+      `).join('') || '<p class="detail">No delivery stops are available for this account.</p>'}
+      <div class="callout" style="margin-top:16px">Only authenticated delivery staff can update dispatched stops. Stops are grouped by delivery area; driving order is not optimized.</div>
     </div>
   `;
 }
