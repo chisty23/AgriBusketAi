@@ -40,6 +40,10 @@ function validateDeliveryCompletion(delivery, order, uid) {
   return null;
 }
 
+function deliveryOutcomeNote(status, note) {
+  return status === 'Failed' ? String(note || '').trim() : null;
+}
+
 function failedDeliveryRetryUpdates(delivery, order) {
   if (!delivery || !order || delivery.status !== 'Failed' || order.status !== 'Failed'
       || !delivery.orderId || delivery.orderId !== order.id) return null;
@@ -54,4 +58,4 @@ function failedDeliveryRetryUpdates(delivery, order) {
   };
 }
 
-module.exports = { isAssignedCourier, isActiveCourierProfile, validateDeliveryAssignment, validateDeliveryCompletion, failedDeliveryRetryUpdates };
+module.exports = { isAssignedCourier, isActiveCourierProfile, validateDeliveryAssignment, validateDeliveryCompletion, deliveryOutcomeNote, failedDeliveryRetryUpdates };
