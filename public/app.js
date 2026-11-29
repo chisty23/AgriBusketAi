@@ -1125,11 +1125,6 @@ function renderReview() {
     notify('A checkout can contain up to 50 different products. Remove some items to continue.');
     return renderBasket();
   }
-  if (basketHasTooManyProducts()) {
-    notify('A checkout can contain up to 50 different products. Remove some items to continue.');
-    showPage('basket');
-    return;
-  }
   if (basketHasUnavailableItems()) {
     notify('Some basket items are unavailable or exceed verified stock. Please review your basket.');
     return renderBasket();
@@ -1183,6 +1178,11 @@ async function confirmOrder() {
   }
 
   if (!Object.keys(basket).length) return notify('Your basket is empty.');
+  if (basketHasTooManyProducts()) {
+    notify('A checkout can contain up to 50 different products. Remove some items to continue.');
+    showPage('basket');
+    return;
+  }
   if (basketHasUnavailableItems()) {
     notify('Some basket items are unavailable or exceed verified stock. Please review your basket.');
     showPage('basket');
