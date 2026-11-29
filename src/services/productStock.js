@@ -1,0 +1,14 @@
+function resolveProductStockUpdate(currentProduct, requestedStock, requestedQuantity) {
+  if (!currentProduct || typeof currentProduct !== 'object') return null;
+  const quantity = requestedQuantity === undefined ? currentProduct.stockQuantity : requestedQuantity;
+  if (!Number.isSafeInteger(quantity) || quantity < 0) return null;
+  if (requestedStock !== undefined && !['In stock', 'Low stock', 'Unavailable'].includes(requestedStock)) return null;
+  if (quantity === 0 && requestedStock && requestedStock !== 'Unavailable') return null;
+  const update = {};
+  if (requestedQuantity !== undefined) update.stockQuantity = quantity;
+  if (quantity === 0) update.stock = 'Unavailable';
+  else if (requestedStock !== undefined) update.stock = requestedStock;
+  else if (requestedQuantity !== undefined && currentProduct.stock === 'Unavailable') update.stock = 'In stock';
+  return update;
+}
+module.exports = { resolveProductStockUpdate };
