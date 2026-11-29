@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { calculateOrderItems, validOrderItems } = require('../src/services/orders');
-const { isAssignedCourier, isActiveCourierProfile, validateDeliveryCompletion } = require('../src/services/deliveryAccess');
+const { isAssignedCourier, isActiveCourierProfile, validateDeliveryAssignment, validateDeliveryCompletion } = require('../src/services/deliveryAccess');
 const { canDeleteAccount } = require('../src/services/accountDeletion');
 const { isAuthorizedProfile } = require('../src/services/profileAccess');
 
@@ -29,6 +29,19 @@ test('orders reject quantities above the recorded stock', () => {
     () => calculateOrderItems(new Map([['rice', 3]]), products),
     { status: 409, message: /insufficient stock/i }
   );
+});
+
+test('courier assignment requires a matching order and delivery state', () => {
+  const queued = { id: 'order-1', orderId: 'order-1', status: 'Queued' };
+  const preparing = { id: 'order-1', status: 'Preparing' };
+  const dispatched = { id: 'order-1', orderId: 'order-1', status: 'Dispatched' };
+  const dispatchedOrder = { id: 'order-1', status: 'Dispatched' };
+  assert.equal(validateDeliveryAssignment(queued, preparing), null);
+  assert.equal(validateDeliveryAssignment(dispatched, dispatchedOrder), null);
+  assert.equal(validateDeliveryAssignment(queued, { ...preparing, status: 'Cancelled' }).status, 409);
+  assert.equal(validateDeliveryAssignment(dispatched, preparing).status, 409);
+  assert.equal(validateDeliveryAssignment(queued, null).status, 404);
+  assert.equal(validateDeliveryAssignment({ ...queued, orderId: 'other' }, preparing).status, 409);
 });
 
 test('courier completion requires a matching dispatched order and delivery', () => {
