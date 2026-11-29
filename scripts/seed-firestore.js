@@ -38,6 +38,7 @@ async function seed() {
     if (existing.exists) continue;
     await ref.create({
       name, category, detail, price, stock, emoji, image_url,
+      stockQuantity: id === 'moong' ? 12 : 100,
       active: true,
       demo: true,
       createdAt: new Date(),
