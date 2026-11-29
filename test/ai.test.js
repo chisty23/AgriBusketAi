@@ -119,6 +119,14 @@ test('inventory reports spoilage only when expiry dates exist', () => {
     { id: 'lot-1', productId: 'onion', expiryDate: '2026-12-01T00:00:00Z', quantity: 5 }
   ], { now });
   assert.equal(knownExpiry.spoilageRisks[0].risk, 'high');
+  assert.equal(knownExpiry.stockLotCount, 1);
+  assert.equal(knownExpiry.lotsMissingExpiry, 0);
+  const partialExpiry = analyzeInventory(products, [
+    { id: 'lot-1', productId: 'onion', expiryDate: '2026-12-01T00:00:00Z', quantity: 5 },
+    { id: 'lot-2', productId: 'rice', quantity: 10 }
+  ], { now });
+  assert.equal(partialExpiry.spoilageDataAvailable, true);
+  assert.equal(partialExpiry.lotsMissingExpiry, 1);
 });
 
 test('basket recommendations stay within budget and delivery grouping uses area only', () => {
