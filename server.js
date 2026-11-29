@@ -5,7 +5,7 @@ const { createHash } = require('crypto');
 const { auth, db, projectId } = require('./src/firebase');
 const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, listOrdersSince } = require('./src/repositories/firestore');
 const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
-const { restockedProduct } = require('./src/services/orderInventory');
+const { restockedProduct, stockAfterReceipt } = require('./src/services/orderInventory');
 const { isAssignedCourier } = require('./src/services/deliveryAccess');
 const {
   aggregateOrderItems,
@@ -710,10 +710,9 @@ app.post('/api/procurement/receipt', requireAuth, requireRole('operations'), asy
       throw error;
     }
     const product = productSnapshot.data();
-    if (product.stockQuantity !== undefined
-        && (!Number.isSafeInteger(product.stockQuantity) || product.stockQuantity < 0
-          || !Number.isSafeInteger(product.stockQuantity + acceptedUnits))) {
-      const error = new Error('Product has an invalid stock quantity; correct it before recording this receipt.');
+    const nextStock = stockAfterReceipt(product.stockQuantity, acceptedUnits);
+    if (nextStock === null) {
+      const error = new Error('Record a verified opening stock count and correct any invalid quantity before recording this receipt.');
       error.status = 409;
       throw error;
     }
@@ -729,14 +728,11 @@ app.post('/api/procurement/receipt', requireAuth, requireRole('operations'), asy
       rejectionReason: typeof input.rejection_reason === 'string' ? input.rejection_reason.trim() : '',
       createdAt: Timestamp.now()
     });
-    if (Number.isFinite(product.stockQuantity)) {
-      const stockQuantity = product.stockQuantity + acceptedUnits;
-      transaction.update(productRef, {
-        stockQuantity,
-        ...(stockQuantity > 0 && product.stock === 'Unavailable' ? { stock: 'In stock' } : {}),
-        updatedAt: FieldValue.serverTimestamp()
-      });
-    }
+    transaction.update(productRef, {
+      stockQuantity: nextStock,
+      ...(nextStock > 0 && product.stock === 'Unavailable' ? { stock: 'In stock' } : {}),
+      updatedAt: FieldValue.serverTimestamp()
+    });
   });
   return res.status(201).json({ success: true, receiptId: receiptRef.id });
 }));
