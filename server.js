@@ -9,6 +9,7 @@ const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require
 const { isActiveCourierProfile, validateDeliveryAssignment, validateDeliveryCompletion, deliveryOutcomeNote, failedDeliveryRetryUpdates } = require('./src/services/deliveryAccess');
 const { resolveProductStockUpdate } = require('./src/services/productStock');
 const { canDeleteAccount } = require('./src/services/accountDeletion');
+const { periodSales } = require('./src/services/sales');
 const { isAuthorizedProfile } = require('./src/services/profileAccess');
 const {
   aggregateOrderItems,
@@ -185,17 +186,6 @@ function requireAssistantLimit(req, res, next) {
   if (bucket.count >= 20) return fail(res, 429, 'AI assistant request limit reached. Try again in one minute.');
   bucket.count += 1;
   next();
-}
-
-function periodSales(orders, days) {
-  const start = Date.now() - days * 86400000;
-  const delivered = orders.filter(order => order.status === 'Delivered'
-    && order.createdAt && new Date(order.createdAt).getTime() >= start);
-  return {
-    days,
-    orders: delivered.length,
-    revenue: delivered.reduce((sum, order) => sum + Number(order.totalAmount || 0), 0)
-  };
 }
 
 function fulfilledProductUnits(orders) {
