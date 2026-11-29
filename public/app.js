@@ -956,7 +956,7 @@ function renderCatalogue() {
       <input class="search" aria-label="Search staples" placeholder="⌕  Search staples" value="${escapeHtml(query)}" oninput="query=this.value;renderCatalogue()" />
     </div>
     <div class="categories">
-      ${cats.map(c => `<button class="chip ${category === c ? 'active' : ''}" onclick="setCategory(decodeURIComponent('${encodeURIComponent(c)}'))">${escapeHtml(c)}</button>`).join('')}
+      ${cats.map(c => `<button class="chip ${category === c ? 'active' : ''}" onclick="setCategory(decodeURIComponent('${encodeURIComponent(c).replaceAll("'", '%27')}'))">${escapeHtml(c)}</button>`).join('')}
     </div>
     <div class="grid">
       ${list.map(p => productCard(p)).join('') || '<div class="panel">No products match that search.</div>'}
