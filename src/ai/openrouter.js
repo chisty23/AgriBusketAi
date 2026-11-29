@@ -221,6 +221,36 @@ async function generateConversationalAnswer(question, options = {}) {
   return null;
 }
 
+function localConversationalFallback(question) {
+  const value = normalizeConversationText(question);
+  const bangla = /[\u0980-\u09FF]/.test(value);
+  const banglish = !bangla && /\b(ami|amar|tumi|tomar|tumar|kemon|ki|keno|valo|bhalo|acchi|achi|hobe|korbo|dhonnobad)\b/i.test(value);
+
+  // Handle basic arithmetic locally so a provider outage does not break simple questions.
+  const math = value.match(/^(-?\d+(?:\.\d+)?)\s*([+*/-])\s*(-?\d+(?:\.\d+)?)\s*=?$/);
+  if (math) {
+    const left = Number(math[1]);
+    const right = Number(math[3]);
+    const result = math[2] === '+' ? left + right
+      : math[2] === '-' ? left - right
+        : math[2] === '*' ? left * right
+          : right === 0 ? null : left / right;
+    if (Number.isFinite(result)) return String(Number(result.toFixed(10)));
+    if (right === 0 && math[2] === '/') return bangla ? 'শূন্য দিয়ে ভাগ করা যায় না।' : 'You cannot divide by zero.';
+  }
+
+  const canned = smallTalkReply(question);
+  if (canned) return canned.answer;
+  if (/^(?:কিরে|কি রে|ওই|এই যে|হেই)$/.test(value)) return 'এই তো, আছি! বলো, কী খবর?';
+  if (/^(?:কী খবর|কি খবর|কেমন আছিস|কেমন আছো)$/.test(value)) return 'ভালো আছি! তোর কী খবর?';
+  if (/^(?:কি করছিস|কী করছিস|কি করছো|কী করছো)$/.test(value)) return 'তোমার সঙ্গেই কথা বলছি! কী নিয়ে কথা বলবে?';
+  if (/^(?:আচ্ছা|ঠিক আছে|বুঝলাম)$/.test(value)) return 'ঠিক আছে। আর কিছু জানতে চাইলে বলো।';
+  if (/^(?:hey|yo|sup|what's up|whats up)$/.test(value)) return "Hey! I'm here. What's up?";
+
+  // Keep the outage notice for messages that cannot be answered safely without the model.
+  return null;
+}
+
 function conversationFallback(question) {
   const bangla = /[\u0980-\u09FF]/.test(question);
   const banglish = !bangla && /\b(ami|amar|tumi|tomar|tumar|kemon|ki|keno|valo|bhalo|acchi|achi|hobe|korbo|dhonnobad)\b/i.test(question);
@@ -229,4 +259,4 @@ function conversationFallback(question) {
   return "I'm having trouble reaching my conversation service right now. Please try again in a moment.";
 }
 
-module.exports = { classifyBusinessQuestion, generateBusinessAnswer, generateConversationalAnswer, conversationFallback, isSimpleGreeting, localIntent, smallTalkReply };
+module.exports = { classifyBusinessQuestion, generateBusinessAnswer, generateConversationalAnswer, conversationFallback, localConversationalFallback, isSimpleGreeting, localIntent, smallTalkReply };
