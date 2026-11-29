@@ -974,7 +974,7 @@ function renderCatalogue() {
       <div>
         <div class="eyebrow">A pantry that follows your routine</div>
         <h1 class="page-title">Catalogue</h1>
-        <p class="subhead">${escapeHtml(currentUser.delivery_area || 'Mirpur 10')} cluster <span> · </span> active products <span> · </span> prices set by the operator</p>
+        <p class="subhead">${escapeHtml(currentUser?.delivery_area || 'Mirpur 10')} cluster <span> · </span> active products <span> · </span> prices set by the operator</p>
       </div>
       <input class="search" aria-label="Search staples" placeholder="⌕  Search staples" value="${escapeHtml(query)}" oninput="query=this.value;renderCatalogueProducts()" />
     </div>
