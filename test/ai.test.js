@@ -26,7 +26,10 @@ test('demand forecast excludes cancelled orders and refuses insufficient history
   ];
 
   const result = forecastDemand(orders, ['rice', 'dal'], { weeks: 4, now });
-  assert.deepEqual(result.map(item => item.forecastUnits), [2, 0]);
+  assert.deepEqual(result.map(item => item.forecastUnits), [2, null]);
+  assert.equal(result[0].observedWeeks, 2);
+  assert.equal(result[1].observedWeeks, 0);
+  assert.equal(result[1].status, 'insufficient_history');
   assert.equal(forecastDemand([], ['rice'], { now })[0].status, 'insufficient_history');
 });
 
