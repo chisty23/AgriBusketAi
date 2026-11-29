@@ -2699,7 +2699,11 @@ function renderProcurement() {
       </section>
       <section class="panel">
         <h2>Inventory risk check</h2>
-        <p class="detail">${inventorySummary?.spoilageDataAvailable ? `${inventorySummary.spoilageRisks.length} recorded expiry risks.` : 'No lot expiry data exists; spoilage cannot be estimated.'}</p>
+        <p class="detail">${inventorySummary?.spoilageDataAvailable
+          ? `${inventorySummary.spoilageRisks.length} recorded expiry risks.${inventorySummary.lotsMissingExpiry ? ` ${inventorySummary.lotsMissingExpiry} of ${inventorySummary.stockLotCount} lots have no expiry date; this estimate is incomplete.` : ''}`
+          : inventorySummary?.lotsMissingExpiry
+            ? `${inventorySummary.lotsMissingExpiry} stock lots have no expiry date; spoilage cannot be estimated.`
+            : 'No lot expiry data exists; spoilage cannot be estimated.'}</p>
         <div class="review-block"><strong>${inventorySummary?.lowStock.length || 0}</strong> low-stock or out-of-stock products.</div>
         ${(inventorySummary?.lowStock || []).map(item => `
           <div class="review-block">
