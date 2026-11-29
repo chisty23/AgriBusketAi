@@ -600,7 +600,10 @@ app.put('/api/products/:id', requireAuth, requireRole('operations'), asyncRoute(
     }
     update.stockQuantity = Number(req.body.stockQuantity);
   }
-  if (!Object.keys(update).length) return fail(res, 400, 'No valid product fields were supplied.');
+  if (req.body.active !== undefined && req.body.active !== true) {
+    return fail(res, 400, 'Products can be reactivated here only after a verified positive stock count is available.');
+  }
+  if (!Object.keys(update).length && req.body.active !== true) return fail(res, 400, 'No valid product fields were supplied.');
   update.updatedAt = FieldValue.serverTimestamp();
   const ref = db.collection(collections.products).doc(req.params.id);
   const snapshot = await ref.get();
@@ -608,6 +611,14 @@ app.put('/api/products/:id', requireAuth, requireRole('operations'), asyncRoute(
   const stockUpdate = resolveProductStockUpdate(snapshot.data(), req.body.stock, update.stockQuantity);
   if (!stockUpdate) return fail(res, 400, 'Stock status must agree with the verified numeric quantity. Zero stock must be marked Unavailable.');
   Object.assign(update, stockUpdate);
+  if (req.body.active === true) {
+    const nextQuantity = update.stockQuantity ?? snapshot.data().stockQuantity;
+    const nextStock = update.stock ?? snapshot.data().stock;
+    if (!Number.isSafeInteger(nextQuantity) || nextQuantity <= 0 || nextStock === 'Unavailable') {
+      return fail(res, 409, 'Record a positive verified stock quantity and mark the product In stock or Low stock before reactivating it.');
+    }
+    update.active = true;
+  }
   await ref.update(update);
   return res.json({ success: true, data: clean({ id: ref.id, ...snapshot.data(), ...update }) });
 }));
