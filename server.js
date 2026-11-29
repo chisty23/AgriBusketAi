@@ -734,7 +734,10 @@ app.get('/api/orders/user/:userId', requireAuth, asyncRoute(async (req, res) => 
 }));
 
 app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
-  const { status } = req.body || {};
+  const { status, outcome_note: outcomeNote = '' } = req.body || {};
+  if (typeof outcomeNote !== 'string' || outcomeNote.length > 255) {
+    return fail(res, 400, 'Outcome note must be a string of at most 255 characters.');
+  }
   const orderRef = db.collection(collections.orders).doc(req.params.id);
   let notFound = false;
   let invalidTransition = false;
