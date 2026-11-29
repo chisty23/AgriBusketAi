@@ -28,4 +28,22 @@ function periodSales(orders, days, now = new Date()) {
   };
 }
 
-module.exports = { periodSales };
+function fulfilledProductUnits(orders) {
+  if (!Array.isArray(orders)) throw new TypeError('orders must be an array.');
+  const quantities = new Map();
+  for (const order of orders) {
+    if (!order || order.status !== 'Delivered' || !Array.isArray(order.items)) continue;
+    for (const item of order.items) {
+      if (!item || typeof item !== 'object') continue;
+      const productId = String(item.productId || item.product_id || '').trim();
+      const quantity = item.quantity;
+      if (!productId || !Number.isSafeInteger(quantity) || quantity <= 0) continue;
+      quantities.set(productId, (quantities.get(productId) || 0) + quantity);
+    }
+  }
+  return [...quantities.entries()]
+    .map(([productId, units]) => ({ productId, units }))
+    .sort((a, b) => b.units - a.units || a.productId.localeCompare(b.productId));
+}
+
+module.exports = { fulfilledProductUnits, periodSales };
