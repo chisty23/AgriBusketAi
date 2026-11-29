@@ -940,6 +940,7 @@ function renderCatalogue() {
 
 function productCard(p) {
   const q = basket[p.id] || 1;
+  const emoji = escapeHtml(p.emoji || '🧺');
   const verifiedStock = hasVerifiedStock(p);
   const none = p.stock === 'Unavailable' || !verifiedStock || p.stockQuantity === 0;
   const stockLabel = !verifiedStock ? 'Stock not verified' : p.stockQuantity === 0 ? 'Out of stock' : p.stock;
@@ -949,8 +950,8 @@ function productCard(p) {
     <article class="product">
       <div class="product-photo-wrap">
         ${imgUrl ? `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(p.name)}" class="product-photo" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'" />` : ''}
-        <div class="product-photo-fallback" style="${imgUrl ? 'display:none' : 'display:grid'}">${p.emoji}</div>
-        <span class="product-badge-emoji">${p.emoji}</span>
+        <div class="product-photo-fallback" style="${imgUrl ? 'display:none' : 'display:grid'}">${emoji}</div>
+        <span class="product-badge-emoji">${emoji}</span>
       </div>
       <div class="product-top">
         <span class="category">${escapeHtml(p.category)}</span>
