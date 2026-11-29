@@ -2478,7 +2478,7 @@ function editProduct(id) {
           </div>
           <div class="form-group">
             <label class="form-label" for="product-edit-image">Replace product photo (optional)</label>
-            <input id="product-edit-image" class="form-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onchange="previewProductImage(this,'product-edit-image-preview')" />
+            <input id="product-edit-image" class="form-input" type="file" accept="image/jpeg,image/png,image/webp" onchange="previewProductImage(this,'product-edit-image-preview')" />
             <img id="product-edit-image-preview" alt="Product photo preview" ${product.image_url ? `src="${escapeHtml(product.image_url)}"` : ''} ${product.image_url ? '' : 'hidden'} style="width:120px;height:100px;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-top:8px" />
             <p class="footnote">Choose a new photo to replace the current one.</p>
           </div>
@@ -2756,7 +2756,7 @@ function renderProcurement() {
         <div class="form-group"><label class="form-label" for="new-product-stock">Opening stock (units)</label><input id="new-product-stock" class="form-input" type="number" min="0" step="1" required /></div>
         <div class="form-group">
           <label class="form-label" for="new-product-image">Product photo (optional)</label>
-          <input id="new-product-image" class="form-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onchange="previewProductImage(this,'new-product-image-preview')" />
+          <input id="new-product-image" class="form-input" type="file" accept="image/jpeg,image/png,image/webp" onchange="previewProductImage(this,'new-product-image-preview')" />
           <p class="footnote">Choose a photo from your phone or computer. JPG, PNG, or WebP. Images are resized before upload.</p>
           <img id="new-product-image-preview" alt="Product photo preview" hidden style="width:120px;height:100px;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-top:8px" />
         </div>
