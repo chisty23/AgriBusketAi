@@ -2600,15 +2600,15 @@ function renderProcurement() {
           <select id="receipt-product" class="form-input">${products.map(product => `<option value="${escapeHtml(product.id)}">${escapeHtml(product.name)}</option>`).join('')}</select>
         </div>
         <div class="form-row">
-          <div class="form-group"><label class="form-label" for="receipt-supplier">Supplier</label><input id="receipt-supplier" class="form-input" required /></div>
-          <div class="form-group"><label class="form-label" for="receipt-unit-cost">Unit cost (Tk)</label><input id="receipt-unit-cost" class="form-input" type="number" min="0" step="0.01" required /></div>
+          <div class="form-group"><label class="form-label" for="receipt-supplier">Supplier</label><input id="receipt-supplier" class="form-input" maxlength="120" required /></div>
+          <div class="form-group"><label class="form-label" for="receipt-unit-cost">Unit cost (Tk)</label><input id="receipt-unit-cost" class="form-input" type="number" min="0" max="10000000" step="0.01" required /></div>
         </div>
         <div class="form-row">
           <div class="form-group"><label class="form-label" for="receipt-received">Received units</label><input id="receipt-received" class="form-input" type="number" min="1" required /></div>
           <div class="form-group"><label class="form-label" for="receipt-accepted">Accepted units</label><input id="receipt-accepted" class="form-input" type="number" min="0" required /></div>
           <div class="form-group"><label class="form-label" for="receipt-rejected">Rejected units</label><input id="receipt-rejected" class="form-input" type="number" min="0" required /></div>
         </div>
-        <div class="form-group"><label class="form-label" for="receipt-reason">Rejection reason</label><input id="receipt-reason" class="form-input" /></div>
+        <div class="form-group"><label class="form-label" for="receipt-reason">Rejection reason</label><input id="receipt-reason" class="form-input" maxlength="255" /></div>
         <button class="primary" onclick="saveStockReceipt()">Save stock receipt</button>
       </section>
       <section class="panel">
