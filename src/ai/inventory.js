@@ -1,6 +1,7 @@
 function analyzeInventory(products, stockLots, options) {
   const now = options && options.now ? new Date(options.now) : new Date();
   const lowStock = products
+    .filter(product => product.active !== false)
     .filter(product => product.stock === 'Low stock'
       || product.stockQuantity === 0
       || (Number.isSafeInteger(product.stockQuantity) && product.stockQuantity > 0
