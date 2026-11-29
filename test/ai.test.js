@@ -125,8 +125,10 @@ test('basket recommendations stay within budget and delivery grouping uses area 
     { id: 'd1', clusterArea: 'Mirpur 10', status: 'Queued' },
     { id: 'd2', clusterArea: 'Mirpur 10', status: 'Dispatched' },
     { id: 'd3', clusterArea: 'Mirpur 11', status: 'Queued' },
-    { id: 'd4', clusterArea: 'Mirpur 10', status: 'Delivered' }
+    { id: 'd4', clusterArea: 'Mirpur 10', status: 'Delivered' },
+    { id: 'd5', status: 'Queued' }
   ]), [
+    { area: 'Area not set', deliveryIds: ['d5'] },
     { area: 'Mirpur 10', deliveryIds: ['d1', 'd2'] },
     { area: 'Mirpur 11', deliveryIds: ['d3'] }
   ]);
