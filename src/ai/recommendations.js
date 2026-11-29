@@ -10,7 +10,7 @@ function recommendBasket(products, orders, budget, preferredProductIds) {
       const id = String(item.productId || item.product_id || item.id || '').trim();
       const quantity = item.quantity;
       const currentUnits = frequency.get(id) || 0;
-      if (id && Number.isSafeInteger(quantity) && quantity > 0
+      if (id && Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 100
           && Number.isSafeInteger(currentUnits + quantity)) {
         frequency.set(id, currentUnits + quantity);
         hasPurchaseHistory = true;
