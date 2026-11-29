@@ -7,6 +7,7 @@ const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, li
 const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
 const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('./src/services/orderInventory');
 const { isAssignedCourier, isActiveCourierProfile, failedDeliveryRetryUpdates } = require('./src/services/deliveryAccess');
+const { resolveProductStockUpdate } = require('./src/services/productStock');
 const { canDeleteAccount } = require('./src/services/accountDeletion');
 const {
   aggregateOrderItems,
@@ -553,10 +554,9 @@ app.put('/api/products/:id', requireAuth, requireRole('operations'), asyncRoute(
   const ref = db.collection(collections.products).doc(req.params.id);
   const snapshot = await ref.get();
   if (!snapshot.exists) return fail(res, 404, 'Product not found.');
-  if (update.stockQuantity !== undefined) {
-    if (update.stockQuantity === 0) update.stock = 'Unavailable';
-    else if (snapshot.data().stock === 'Unavailable') update.stock = 'In stock';
-  }
+  const stockUpdate = resolveProductStockUpdate(snapshot.data(), req.body.stock, update.stockQuantity);
+  if (!stockUpdate) return fail(res, 400, 'Stock status must agree with the verified numeric quantity. Zero stock must be marked Unavailable.');
+  Object.assign(update, stockUpdate);
   await ref.update(update);
   return res.json({ success: true, data: clean({ id: ref.id, ...snapshot.data(), ...update }) });
 }));
