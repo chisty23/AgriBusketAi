@@ -123,7 +123,8 @@ function requireAuth(req, res, next) {
         return fail(res, 403, 'This account is inactive or its assigned role has changed. Sign in again or contact an administrator.');
       }
       req.auth = decoded;
-      req.role = ['operations', 'delivery'].includes(decoded.role) ? decoded.role : 'customer';
+      const tokenRole = String(decoded.role || 'customer').toLowerCase();
+      req.role = ['operations', 'delivery'].includes(tokenRole) ? tokenRole : 'customer';
       next();
     }).catch(next);
   }).catch(() => fail(res, 401, 'Authentication token is invalid or expired.'));
