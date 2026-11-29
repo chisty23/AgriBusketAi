@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { calculateOrderItems, validOrderItems } = require('../src/services/orders');
-const { isAssignedCourier, isActiveCourierProfile, validateDeliveryAssignment, validateDeliveryCompletion } = require('../src/services/deliveryAccess');
+const { isAssignedCourier, isActiveCourierProfile, validateDeliveryAssignment, validateDeliveryCompletion, deliveryOutcomeNote } = require('../src/services/deliveryAccess');
 const { canDeleteAccount } = require('../src/services/accountDeletion');
 const { isAuthorizedProfile } = require('../src/services/profileAccess');
 
@@ -85,10 +85,8 @@ test('authenticated API access requires an active profile with a matching role',
 });
 
 test('failed courier completion reason is stored for customer order history', () => {
-  const status = 'Failed';
-  const outcomeNote = 'Customer was not available';
-  assert.equal(status === 'Failed' ? outcomeNote.trim() : null, 'Customer was not available');
-  assert.equal('Delivered' === 'Failed' ? outcomeNote.trim() : null, null);
+  assert.equal(deliveryOutcomeNote('Failed', '  Customer was not available  '), 'Customer was not available');
+  assert.equal(deliveryOutcomeNote('Delivered', ''), null);
 });
 
 test('inactive and non-delivery accounts cannot receive courier assignments', () => {
