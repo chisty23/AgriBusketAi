@@ -1024,6 +1024,7 @@ function productCard(p) {
       </div>
       <h3>${escapeHtml(p.name)}</h3>
       <div class="detail">${escapeHtml(p.detail)}</div>
+      ${p.demoData ? `<div class="detail" style="margin-top:5px;color:#8a5a13">Demo stock: ${Number(p.stockQuantity || 0)} units · Quality: pending physical inspection</div>` : ''}
       <div class="price">${money(p.price)}</div>
       <div class="product-bottom">
         <div class="qty">
