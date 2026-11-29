@@ -71,6 +71,16 @@ test('inventory reports spoilage only when expiry dates exist', () => {
 });
 
 test('basket recommendations stay within budget and delivery grouping uses area only', () => {
+  const pendingOnly = recommendBasket([
+    { id: 'rice', price: 100, stockQuantity: 5 },
+    { id: 'dal', price: 50, stockQuantity: 5 }
+  ], [
+    { status: 'Preparing', items: [{ productId: 'dal', quantity: 10 }] },
+    { status: 'Cancelled', items: [{ productId: 'rice', quantity: 10 }] }
+  ], 100, []);
+  assert.equal(pendingOnly.basis, 'preferences_only');
+  assert.deepEqual(pendingOnly.items.map(item => item.productId), ['rice', 'dal']);
+
   const result = recommendBasket([
     { id: 'rice', price: 420, stockQuantity: 2 },
     { id: 'oil', price: 328, stock: 'Unavailable', stockQuantity: 10 },
