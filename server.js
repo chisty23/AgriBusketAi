@@ -108,7 +108,7 @@ function requireAuth(req, res, next) {
   const match = header.match(/^Bearer ([^\s]+)$/);
   if (!match) return fail(res, 401, 'Authentication is required.');
 
-  auth.verifyIdToken(match[1]).then(decoded => {
+  auth.verifyIdToken(match[1], true).then(decoded => {
     req.auth = decoded;
     req.role = ['operations', 'delivery'].includes(decoded.role) ? decoded.role : 'customer';
     next();
@@ -145,6 +145,13 @@ function safeUser(uid, profile) {
   if (!profile) return null;
   const { password, ...user } = profile;
   return { ...clean(user), id: uid };
+}
+
+function publicProduct(product) {
+  const allowedFields = ['id', 'name', 'category', 'detail', 'price', 'stock', 'stockQuantity', 'active', 'emoji', 'image_url'];
+  return Object.fromEntries(allowedFields
+    .filter(field => product[field] !== undefined)
+    .map(field => [field, clean(product[field])]));
 }
 
 function requireAssistantLimit(req, res, next) {
@@ -308,7 +315,11 @@ app.post('/api/login', rateLimit({
   });
 }));
 
-app.post('/api/auth/refresh', asyncRoute(async (req, res) => {
+app.post('/api/auth/refresh', rateLimit({
+  limit: 20,
+  windowMs: 60 * 1000,
+  message: 'Too many token refresh requests. Try again in one minute.'
+}), asyncRoute(async (req, res) => {
   const token = req.body && req.body.refreshToken;
   if (typeof token !== 'string' || !token) return fail(res, 400, 'A Firebase refresh token is required.');
   const identity = await refresh(token);
@@ -420,7 +431,8 @@ app.delete('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
 }));
 
 app.get('/api/products', asyncRoute(async (req, res) => {
-  return res.json({ success: true, data: clean(await getProducts()) });
+  const products = await getProducts();
+  return res.json({ success: true, data: products.map(publicProduct) });
 }));
 
 app.post('/api/products', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
@@ -523,6 +535,7 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
       id: orderRef.id,
       userId: req.auth.uid,
       customerName: profile.full_name,
+      customerPhone: profile.phone,
       deliveryAddress: profile.delivery_address,
       deliveryArea: profile.delivery_area || 'Mirpur 10',
       schedule,
@@ -544,6 +557,7 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
       clusterRoute: route,
       clusterArea: data.deliveryArea,
       address: data.deliveryAddress,
+      customerPhone: profile.phone,
       itemsSummary: `${orderItems.reduce((sum, item) => sum + item.quantity, 0)} items`,
       status: 'Queued',
       assignedCourierUid: null,
