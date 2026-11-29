@@ -49,10 +49,12 @@ test('a courier can only act on a delivery assigned to that exact account', () =
 });
 
 
-test('account deletion is blocked while any order or delivery is active', () => {
-  assert.equal(canDeleteAccount([{ status: 'Delivered' }], [{ status: 'Failed' }]), true);
+test('account deletion waits until failed deliveries are retried or formally closed', () => {
+  assert.equal(canDeleteAccount([{ status: 'Delivered' }], [{ status: 'Delivered' }]), true);
+  assert.equal(canDeleteAccount([{ status: 'Failed' }], [{ status: 'Failed' }]), false);
   assert.equal(canDeleteAccount([{ status: 'Preparing' }], []), false);
   assert.equal(canDeleteAccount([{ status: 'Delivered' }], [{ status: 'Dispatched' }]), false);
+  assert.equal(canDeleteAccount([{ status: 'Cancelled' }], [{ status: 'Cancelled' }]), true);
   assert.equal(canDeleteAccount([], []), true);
 });
 
