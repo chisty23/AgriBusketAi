@@ -1107,19 +1107,36 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
     });
   }
   const configuredModels = (process.env.OPENROUTER_MODELS || 'openrouter/free').split(',').map(model => model.trim()).filter(Boolean);
-  // Keep this deployment on OpenRouter's zero-cost models only. The router
-  // automatically selects an available free chat model for each request.
-  const models = configuredModels.filter(model => model === 'openrouter/free' || model.endsWith(':free'));
-  if (models.length === 0) models.push('openrouter/free');
-  const intent = await classifyBusinessQuestion(question.trim(), {
-    apiKey: process.env.OPENROUTER_API_KEY,
-    models,
-    history
-  });
+  const openRouterModels = configuredModels.filter(model => model === 'openrouter/free' || model.endsWith(':free'));
+  if (openRouterModels.length === 0) openRouterModels.push('openrouter/free');
+  // Groq is the primary provider. OpenRouter remains available as a free fallback.
+  const providers = [
+    ...(process.env.GROQ_API_KEY ? [{
+      name: 'Groq',
+      apiKey: process.env.GROQ_API_KEY,
+      baseUrl: 'https://api.groq.com/openai/v1',
+      models: [(process.env.GROQ_MODEL || 'openai/gpt-oss-20b')]
+    }] : []),
+    ...(process.env.OPENROUTER_API_KEY ? [{
+      name: 'OpenRouter',
+      apiKey: process.env.OPENROUTER_API_KEY,
+      baseUrl: 'https://openrouter.ai/api/v1',
+      models: openRouterModels
+    }] : [])
+  ];
+  // Ordinary chat goes straight to generation. Only likely business questions
+  // or clear follow-ups need the extra intent-classification request.
+  const businessTerms = /sales|revenue|turnover|earnings|sold|order|product|demand|forecast|procure|purchase|inventory|stock|delivery|supplier|how much|how many|show me|report|this week|last week|today|yesterday|koto|koita|kotogula|ajke|ei soptaho|ei mashe|বিক্রি|বিক্রয়|অর্ডার|পণ্য|চাহিদা|পূর্বাভাস|ক্রয়|কেনা|মজুত|স্টক|ডেলিভারি|সরবরাহকারী|কত|কয়টা|কয়টা|আজকে|গতকাল|এই সপ্তাহ|এই মাস|হিসাব/i;
+  const followUp = /^(?:(?:and|also|what about|how about|then)\b|আর|তাহলে|গত|সেই|ওটা|ওই|এটার|এগুলো|আগের)/i.test(question.trim());
+  const recentBusinessContext = history.slice(-6).some(message =>
+    message.role === 'user' && businessTerms.test(message.content));
+  const shouldClassify = businessTerms.test(question) || (followUp && recentBusinessContext);
+  const intent = shouldClassify
+    ? await classifyBusinessQuestion(question.trim(), { providers, history })
+    : 'unknown';
   if (intent === 'unknown') {
     const conversationalAnswer = await generateConversationalAnswer(question.trim(), {
-      apiKey: process.env.OPENROUTER_API_KEY,
-      models,
+      providers,
       history
     });
     return res.json({
@@ -1134,12 +1151,11 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
   const result = await assistantFacts(intent);
   const groundedData = clean(result.data);
   const generatedAnswer = await generateBusinessAnswer(question.trim(), result.intent, groundedData, {
-    apiKey: process.env.OPENROUTER_API_KEY,
-    models,
+    providers,
     history: [...history, { role: 'user', content: question.trim() }]
   });
-  if (!generatedAnswer && process.env.OPENROUTER_API_KEY) {
-    return res.status(502).json({ success: false, message: 'The AI provider did not return an answer. Check the OpenRouter model, API key permissions, and Render logs, then try again.' });
+  if (!generatedAnswer && providers.length > 0) {
+    return res.status(502).json({ success: false, message: 'The AI providers did not return an answer. Check Groq/OpenRouter model access, API keys, and Render logs, then try again.' });
   }
   return res.json({
     success: true,
