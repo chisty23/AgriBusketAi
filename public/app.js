@@ -1944,19 +1944,27 @@ async function loadDeliveriesFromMySQL() {
     const res = await apiFetch(`${API_BASE_URL}/api/deliveries`);
     const data = await readApiResponse(res);
     liveDeliveries = Array.isArray(data.data) ? data.data : [];
-    if (currentUser?.role === 'operations') {
-      const staffResponse = await apiFetch(`${API_BASE_URL}/api/staff/delivery`);
-      const staffData = await readApiResponse(staffResponse);
-      deliveryStaff = Array.isArray(staffData.data) ? staffData.data : [];
-    } else {
-      deliveryStaff = [];
-    }
   } catch (err) {
     liveDeliveries = [];
     if (currentUser && ['operations', 'delivery'].includes(currentUser.role)) {
       console.error('Deliveries could not be loaded:', err.message);
       notify(`Deliveries could not be loaded: ${err.message}`);
     }
+    return;
+  }
+
+  if (currentUser?.role === 'operations') {
+    try {
+      const staffResponse = await apiFetch(`${API_BASE_URL}/api/staff/delivery`);
+      const staffData = await readApiResponse(staffResponse);
+      deliveryStaff = Array.isArray(staffData.data) ? staffData.data : [];
+    } catch (err) {
+      deliveryStaff = [];
+      console.error('Courier assignment options could not be loaded:', err.message);
+      notify(`Deliveries loaded, but courier choices could not be loaded: ${err.message}`);
+    }
+  } else {
+    deliveryStaff = [];
   }
 }
 
