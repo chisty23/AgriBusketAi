@@ -7,6 +7,7 @@ const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, li
 const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
 const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('./src/services/orderInventory');
 const { isAssignedCourier } = require('./src/services/deliveryAccess');
+const { canDeleteAccount } = require('./src/services/accountDeletion');
 const {
   aggregateOrderItems,
   calculateOrderItems,
@@ -308,6 +309,7 @@ app.post('/api/login', rateLimit({
   const identity = await signIn(email.trim(), password);
   const profile = await getUserProfile(identity.localId);
   if (!profile) return fail(res, 403, 'Account profile is not configured. Contact an administrator.');
+  if (profile.status && profile.status !== 'Active') return fail(res, 403, 'This account is not active. Contact support.');
   return res.json({
     success: true,
     user: safeUser(identity.localId, profile),
@@ -426,9 +428,56 @@ app.put('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
 
 app.delete('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
   if (req.params.id !== req.auth.uid) return fail(res, 403, 'You may only delete your own account.');
-  await auth.deleteUser(req.auth.uid);
-  await db.collection(collections.users).doc(req.auth.uid).delete();
-  return res.json({ success: true });
+
+  const uid = req.auth.uid;
+  const profileRef = db.collection(collections.users).doc(uid);
+  const profile = await profileRef.get();
+  if (!profile.exists) return fail(res, 404, 'Profile not found.');
+
+  const [orders, deliveries] = await Promise.all([
+    listDocuments(collections.orders, ref => ref.where('userId', '==', uid)),
+    listDocuments(collections.deliveries, ref => ref.where('customerId', '==', uid))
+  ]);
+  if (!canDeleteAccount(orders, deliveries)) {
+    return fail(res, 409, 'Complete or cancel all active orders and deliveries before deleting this account.');
+  }
+
+  await profileRef.update({ status: 'Deletion pending', updatedAt: FieldValue.serverTimestamp() });
+  await auth.revokeRefreshTokens(uid);
+
+  const changes = [
+    ...orders.map(order => ({
+      ref: db.collection(collections.orders).doc(order.id),
+      data: {
+        userId: null,
+        customerName: 'Deleted customer',
+        deliveryAddress: FieldValue.delete(),
+        customerPhone: FieldValue.delete()
+      }
+    })),
+    ...deliveries.map(delivery => ({
+      ref: db.collection(collections.deliveries).doc(delivery.id),
+      data: {
+        customerId: null,
+        address: FieldValue.delete(),
+        customerPhone: FieldValue.delete()
+      }
+    }))
+  ];
+
+  for (let index = 0; index < changes.length; index += 450) {
+    const batch = db.batch();
+    for (const change of changes.slice(index, index + 450)) batch.update(change.ref, change.data);
+    await batch.commit();
+  }
+
+  try {
+    await auth.deleteUser(uid);
+  } catch (error) {
+    if (error.code !== 'auth/user-not-found') throw error;
+  }
+  await profileRef.delete();
+  return res.json({ success: true, anonymizedOrders: orders.length, anonymizedDeliveries: deliveries.length });
 }));
 
 app.get('/api/products', asyncRoute(async (req, res) => {
