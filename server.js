@@ -309,7 +309,7 @@ app.post('/api/login', rateLimit({
   const identity = await signIn(email.trim(), password);
   const profile = await getUserProfile(identity.localId);
   if (!profile) return fail(res, 403, 'Account profile is not configured. Contact an administrator.');
-  if (profile.status && profile.status !== 'Active') return fail(res, 403, 'This account is not active. Contact support.');
+  if (profile.status && String(profile.status).toLowerCase() !== 'active') return fail(res, 403, 'This account is not active. Contact support.');
   return res.json({
     success: true,
     user: safeUser(identity.localId, profile),
