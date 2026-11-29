@@ -6,7 +6,7 @@ const { auth, db, projectId } = require('./src/firebase');
 const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, listOrdersSince } = require('./src/repositories/firestore');
 const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
 const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('./src/services/orderInventory');
-const { isAssignedCourier, failedDeliveryRetryUpdates } = require('./src/services/deliveryAccess');
+const { isAssignedCourier, isActiveCourierProfile, failedDeliveryRetryUpdates } = require('./src/services/deliveryAccess');
 const { canDeleteAccount } = require('./src/services/accountDeletion');
 const {
   aggregateOrderItems,
@@ -831,7 +831,7 @@ app.put('/api/deliveries/:id/assignment', requireAuth, requireRole('operations')
   } catch {
     return fail(res, 404, 'Courier account was not found.');
   }
-  if (!courierProfile || courierProfile.role !== 'delivery' || courierAccount.customClaims?.role !== 'delivery') {
+  if (!isActiveCourierProfile(courierProfile) || courierAccount.disabled || courierAccount.customClaims?.role !== 'delivery') {
     return fail(res, 400, 'The selected account is not an active delivery-role account.');
   }
 
