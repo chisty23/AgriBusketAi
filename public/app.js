@@ -2372,6 +2372,23 @@ function renderProcurement() {
       </table>
     </div>
 
+    <section class="panel" style="margin-top:20px">
+      <h2>Add a product</h2>
+      <p class="detail">A verified opening stock count is required before customers can order this product.</p>
+      <form onsubmit="createProduct(event)" style="margin-top:14px">
+        <div class="form-row">
+          <div class="form-group"><label class="form-label" for="new-product-name">Product name</label><input id="new-product-name" class="form-input" maxlength="100" required /></div>
+          <div class="form-group"><label class="form-label" for="new-product-category">Category</label><input id="new-product-category" class="form-input" maxlength="60" required /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label" for="new-product-detail">Pack / product detail</label><input id="new-product-detail" class="form-input" maxlength="160" required /></div>
+          <div class="form-group"><label class="form-label" for="new-product-price">Price (Tk)</label><input id="new-product-price" class="form-input" type="number" min="0.01" step="0.01" required /></div>
+        </div>
+        <div class="form-group"><label class="form-label" for="new-product-stock">Opening stock (units)</label><input id="new-product-stock" class="form-input" type="number" min="0" step="1" required /></div>
+        <button class="primary" type="submit">Create product</button>
+      </form>
+    </section>
+
     <!-- BULK BUYING LIST & AGGREGATE DEMAND -->
     <div class="section-bar" style="margin-top:24px">
       <div><h2>Procurement recommendations</h2><span class="detail">Deterministic demand forecast minus recorded numeric stock; review before purchasing.</span></div>
