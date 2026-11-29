@@ -384,7 +384,7 @@ function injectProfileIntoDOM(user) {
     'profile-area': user.delivery_area,
     'profile-next-delivery': user.next_delivery_date || 'Not scheduled',
     'profile-status': user.status || 'Active',
-    'profile-cutoff': user.order_cutoff || 'Sun 15 Nov, 8:00 pm',
+    'profile-cutoff': user.order_cutoff || 'Not configured',
     'profile-id-tag': `Subscriber #${user.id}`,
     'sidebar-name': user.full_name,
     'sidebar-email': user.email
@@ -424,7 +424,7 @@ function populateEditFormInputs(user) {
   if (areaInput) areaInput.value = user.delivery_area || 'Mirpur 10';
 
   const nextDeliveryInput = document.getElementById('edit-next-delivery');
-  if (nextDeliveryInput) nextDeliveryInput.value = user.next_delivery_date || 'Monday, 23 Nov 2026';
+  if (nextDeliveryInput) nextDeliveryInput.value = user.next_delivery_date || 'Not scheduled';
 }
 
 // ----------------------------------------------------------------------------
@@ -545,9 +545,9 @@ async function handleSignup(event) {
       : 'Daily',
     delivery_area: areaInput ? areaInput.value : 'Mirpur 10',
     delivery_address: addressInput ? addressInput.value.trim() : (selectedRole === 'customer' ? '' : 'AgriBasket Hub, Mirpur, Dhaka'),
-    next_delivery_date: 'Monday, 23 Nov 2026',
+    next_delivery_date: 'Not scheduled',
     status: 'Active',
-    order_cutoff: 'Sun 15 Nov, 8:00 pm'
+    order_cutoff: 'Not configured'
   };
 
   // Client-side validation
@@ -935,7 +935,7 @@ function renderCatalogue() {
     <div class="grid">
       ${list.map(p => productCard(p)).join('') || '<div class="panel">No products match that search.</div>'}
     </div>
-    <p class="footnote">Pick only what your household needs. You can change, skip, or pause a future cycle before the cutoff.</p>
+    <p class="footnote">Choose a schedule preference for this order. Each checkout creates one order.</p>
   `;
 }
 
@@ -1027,7 +1027,7 @@ function renderBasket() {
         <div class="review-block">
           <div class="small-label">Delivery schedule</div>
           <div class="choice-row">
-            ${[['One-time', 'A single delivery'], ['Weekly', 'Next cycle 16 Nov 2026'], ['Monthly', 'First delivery 16 Nov']].map(([s, t]) => `
+            ${[['One-time', 'A single delivery'], ['Weekly', 'Next cycle 16 Nov 2026'], ['Monthly', 'schedule preference only']].map(([s, t]) => `
               <button class="choice ${schedule === s ? 'active' : ''}" onclick="setSchedule('${s}')">
                 <strong>${s}</strong>
                 <small>${t}</small>
@@ -1035,7 +1035,7 @@ function renderBasket() {
             `).join('')}
           </div>
         </div>
-        <div class="callout">Editable until Sun 15 Nov, 8:00 pm. After cutoff, contact support to request a change.</div>
+        <div class="callout">Each checkout creates one order. Automatic recurring orders and delivery cutoffs are not configured yet.</div>
       </section>
       <aside class="panel">
         <h2>Order total</h2>
@@ -1096,8 +1096,8 @@ function renderReview() {
         </div>
         <div class="review-block">
           <div class="small-label">Schedule</div>
-          <strong>${schedule}</strong> <span class="detail">· next cycle ${currentUser?.next_delivery_date ? escapeHtml(currentUser.next_delivery_date) : 'Monday 23 Nov 2026'}</span>
-          <div class="item-detail">Changes close ${currentUser?.order_cutoff ? escapeHtml(currentUser.order_cutoff) : 'Sunday 15 Nov 2026, 8:00 pm'}.</div>
+          <strong>${schedule}</strong>
+          <div class="item-detail">This checkout creates one order. Automatic future orders and cutoff handling are not configured.</div>
         </div>
         <div class="review-block">
           <div class="small-label">Payment</div>
@@ -1522,7 +1522,7 @@ function renderSubscriberProfileView() {
 
           <div class="review-block" style="border-bottom:0">
             <div class="small-label">Order Cutoff Time</div>
-            <strong id="profile-cutoff">${escapeHtml(currentUser.order_cutoff || 'Sun 15 Nov, 8:00 pm')}</strong>
+            <strong id="profile-cutoff">${escapeHtml(currentUser.order_cutoff || 'Not configured')}</strong>
           </div>
         </section>
 
