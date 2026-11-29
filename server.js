@@ -1106,7 +1106,11 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
       language: bangla ? 'bn' : 'en'
     });
   }
-  const models = (process.env.OPENROUTER_MODELS || 'openai/gpt-4o-mini').split(',').map(model => model.trim()).filter(Boolean);
+  const configuredModels = (process.env.OPENROUTER_MODELS || 'openrouter/free').split(',').map(model => model.trim()).filter(Boolean);
+  // Keep this deployment on OpenRouter's zero-cost models only. The router
+  // automatically selects an available free chat model for each request.
+  const models = configuredModels.filter(model => model === 'openrouter/free' || model.endsWith(':free'));
+  if (models.length === 0) models.push('openrouter/free');
   const intent = await classifyBusinessQuestion(question.trim(), {
     apiKey: process.env.OPENROUTER_API_KEY,
     models,
