@@ -15,7 +15,8 @@ function recommendBasket(products, orders, budget, preferredProductIds) {
   const ranked = products
     .filter(product => product.active !== false
       && product.stock !== 'Unavailable'
-      && (!Number.isSafeInteger(product.stockQuantity) || product.stockQuantity > 0)
+      && (product.stockQuantity === undefined
+        || (Number.isSafeInteger(product.stockQuantity) && product.stockQuantity > 0))
       && Number.isFinite(product.price) && product.price > 0)
     .sort((a, b) =>
       Number(preferred.has(b.id)) - Number(preferred.has(a.id))
@@ -27,9 +28,9 @@ function recommendBasket(products, orders, budget, preferredProductIds) {
   for (const product of ranked) {
     if (product.price > remaining) continue;
     const affordableQuantity = Math.floor(remaining / product.price);
-    const availableQuantity = Number.isSafeInteger(product.stockQuantity)
-      ? product.stockQuantity
-      : affordableQuantity;
+    const availableQuantity = product.stockQuantity === undefined
+      ? affordableQuantity
+      : product.stockQuantity;
     const quantity = Math.min(affordableQuantity, availableQuantity);
     if (quantity <= 0) continue;
     items.push({ productId: product.id, quantity, unitPrice: product.price });
