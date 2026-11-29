@@ -22,7 +22,7 @@ const { recommendProcurement } = require('./src/ai/procurement');
 const { analyzeInventory } = require('./src/ai/inventory');
 const { recommendBasket } = require('./src/ai/recommendations');
 const { groupDeliveriesByArea } = require('./src/ai/delivery');
-const { classifyBusinessQuestion } = require('./src/ai/openrouter');
+const { classifyBusinessQuestion, generateBusinessAnswer } = require('./src/ai/openrouter');
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
@@ -164,7 +164,7 @@ function safeUser(uid, profile) {
 }
 
 function publicProduct(product) {
-  const allowedFields = ['id', 'name', 'category', 'detail', 'price', 'stock', 'stockQuantity', 'active', 'emoji', 'image_url'];
+  const allowedFields = ['id', 'name', 'category', 'detail', 'price', 'stock', 'stockQuantity', 'active', 'emoji', 'image_url', 'demoData', 'stockSource', 'qualityStatus', 'qualityNote', 'reorderPoint'];
   return Object.fromEntries(allowedFields
     .filter(field => product[field] !== undefined)
     .map(field => [field, clean(product[field])]));
@@ -1083,7 +1083,7 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
   if (typeof question !== 'string' || !question.trim() || question.length > 1000) {
     return fail(res, 400, 'Question must be a non-empty string of at most 1000 characters.');
   }
-  const models = (process.env.OPENROUTER_MODELS || '').split(',').map(model => model.trim()).filter(Boolean);
+  const models = (process.env.OPENROUTER_MODELS || 'openai/gpt-4o-mini').split(',').map(model => model.trim()).filter(Boolean);
   const intent = await classifyBusinessQuestion(question.trim(), {
     apiKey: process.env.OPENROUTER_API_KEY,
     models
