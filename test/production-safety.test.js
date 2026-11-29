@@ -154,10 +154,15 @@ test('sales totals ignore malformed product quantities and normalize product ide
       { productId: 'rice', quantity: -4 },
       { productId: 'rice', quantity: 1.5 },
       { productId: '', quantity: 10 },
-      { productId: 'beans', quantity: 0 }
+      { productId: 'beans', quantity: 0 },
+      { productId: 'overflow', quantity: Number.MAX_SAFE_INTEGER },
+      { productId: 'overflow', quantity: 1 }
     ] },
     { status: 'Failed', items: [{ productId: 'rice', quantity: 50 }] },
     { status: 'Delivered', items: null }
   ]);
-  assert.deepEqual(result, [{ productId: 'rice', units: 5 }]);
+  assert.deepEqual(result, [
+    { productId: 'overflow', units: Number.MAX_SAFE_INTEGER },
+    { productId: 'rice', units: 5 }
+  ]);
 });
