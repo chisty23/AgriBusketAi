@@ -2592,7 +2592,13 @@ function renderProcurement() {
       <section class="panel">
         <h2>Inventory risk check</h2>
         <p class="detail">${inventorySummary?.spoilageDataAvailable ? `${inventorySummary.spoilageRisks.length} recorded expiry risks.` : 'No lot expiry data exists; spoilage cannot be estimated.'}</p>
-        <div class="review-block">${inventorySummary?.lowStock.length || 0} low-stock products identified from recorded stock fields.</div>
+        <div class="review-block"><strong>${inventorySummary?.lowStock.length || 0}</strong> low-stock or out-of-stock products.</div>
+        ${(inventorySummary?.lowStock || []).map(item => `
+          <div class="review-block">
+            <strong>${escapeHtml(item.productName || item.productId)}</strong>
+            <span class="detail"> · ${escapeHtml(item.status || 'Low stock')} · ${item.stock === null ? 'quantity unverified' : `${item.stock} units recorded`}</span>
+          </div>
+        `).join('')}
         ${(inventorySummary?.spoilageRisks || []).map(item => `<div class="review-block"><strong>${escapeHtml(item.productId)}</strong> · ${item.daysUntilExpiry} days to expiry · ${item.risk} risk</div>`).join('')}
         ${(stockReceipts.slice(0, 5)).map(receipt => `<div class="review-block">${escapeHtml(receipt.productName || '')} · ${escapeHtml(receipt.supplierName || '')} · accepted ${receipt.acceptedUnits || 0}</div>`).join('')}
       </section>
