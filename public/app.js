@@ -2239,8 +2239,7 @@ async function saveStockReceipt() {
         accepted_units: Number(document.getElementById('receipt-accepted')?.value),
         rejected_units: Number(document.getElementById('receipt-rejected')?.value),
         unit_cost: Number(document.getElementById('receipt-unit-cost')?.value),
-        rejection_reason: document.getElementById('receipt-reason')?.value.trim() || '',
-        expiry_date: document.getElementById('receipt-expiry')?.value || ''
+        rejection_reason: document.getElementById('receipt-reason')?.value.trim() || ''
       })
     });
     const data = await readApiResponse(res);
@@ -2597,10 +2596,7 @@ function renderProcurement() {
           <div class="form-group"><label class="form-label" for="receipt-accepted">Accepted units</label><input id="receipt-accepted" class="form-input" type="number" min="0" required /></div>
           <div class="form-group"><label class="form-label" for="receipt-rejected">Rejected units</label><input id="receipt-rejected" class="form-input" type="number" min="0" required /></div>
         </div>
-        <div class="form-row">
-          <div class="form-group"><label class="form-label" for="receipt-reason">Rejection reason</label><input id="receipt-reason" class="form-input" maxlength="255" /></div>
-          <div class="form-group"><label class="form-label" for="receipt-expiry">Expiry date (optional)</label><input id="receipt-expiry" class="form-input" type="date" /><small class="detail">Accepted units will be tracked as an expiry lot.</small></div>
-        </div>
+        <div class="form-group"><label class="form-label" for="receipt-reason">Rejection reason</label><input id="receipt-reason" class="form-input" /></div>
         <button class="primary" onclick="saveStockReceipt()">Save stock receipt</button>
       </section>
       <section class="panel">
