@@ -2,6 +2,7 @@ function validOrderItems(items) {
   return Array.isArray(items) && items.length > 0 && items.length <= 50
     && items.every(item => item && typeof (item.productId || item.id) === 'string'
       && (item.productId || item.id).trim().length > 0
+      && (item.productId || item.id).trim().length <= 128
       && Number.isInteger(Number(item.quantity))
       && Number(item.quantity) > 0 && Number(item.quantity) <= 100);
 }
