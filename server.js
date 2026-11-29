@@ -3,8 +3,7 @@ const cors = require('cors');
 const path = require('path');
 const { createHash, randomUUID } = require('crypto');
 const { auth, db, projectId } = require('./src/firebase');
-const { getStorage } = require('firebase-admin/storage');
-const { parseProductImageDataUrl } = require('./src/services/productImages');
+const { uploadProductImage } = require('./src/services/cloudinary');
 const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, listOrdersSince } = require('./src/repositories/firestore');
 const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
 const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('./src/services/orderInventory');
@@ -65,27 +64,7 @@ app.use(express.json({ limit: '7mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 async function storeProductImage(dataUrl) {
-  const parsed = parseProductImageDataUrl(dataUrl);
-  const bucketName = process.env.FIREBASE_STORAGE_BUCKET;
-  if (!bucketName) {
-    const error = new Error('Product image storage is not configured. Set FIREBASE_STORAGE_BUCKET in the server environment.');
-    error.code = 'PRODUCT_IMAGE_STORAGE_NOT_CONFIGURED';
-    throw error;
-  }
-
-  const bucket = getStorage().bucket(bucketName);
-  const objectPath = `products/${randomUUID()}.${parsed.extension}`;
-  const downloadToken = randomUUID();
-  await bucket.file(objectPath).save(parsed.buffer, {
-    resumable: false,
-    metadata: {
-      contentType: parsed.contentType,
-      cacheControl: 'public, max-age=31536000, immutable',
-      metadata: { firebaseStorageDownloadTokens: downloadToken }
-    }
-  });
-
-  return `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(objectPath)}?alt=media&token=${downloadToken}`;
+  return uploadProductImage(dataUrl);
 }
 
 function clean(value) {
@@ -573,7 +552,7 @@ app.post('/api/products', requireAuth, requireRole('operations'), asyncRoute(asy
     } catch (error) {
       if (error instanceof TypeError || error instanceof RangeError) return fail(res, 400, error.message);
       if (error.code === 'PRODUCT_IMAGE_STORAGE_NOT_CONFIGURED') return fail(res, 503, error.message);
-      return fail(res, 503, 'Product image upload failed. Check Firebase Storage configuration and try again.');
+      return fail(res, 503, 'Product image upload failed. Check Cloudinary settings in the server environment and try again.');
     }
   }
   const data = {
