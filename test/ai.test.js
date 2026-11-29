@@ -47,6 +47,15 @@ test('procurement requires known stock and rounds to procurement pack size', () 
   assert.equal(result[0].recommendedUnits, 10);
   assert.equal(result[0].status, 'requires_administrator_approval');
   assert.equal(result[1].recommendedUnits, null);
+  assert.equal(recommendProcurement([
+    { productId: 'oil', forecastUnits: 8, status: 'forecast' }
+  ], [{ id: 'oil', stockQuantity: 0 }], { packSize: 5, maximumOrder: 8 })[0].recommendedUnits, 5);
+  assert.equal(recommendProcurement([
+    { productId: 'dal', forecastUnits: 1, status: 'forecast' }
+  ], [{ id: 'dal', stockQuantity: 0 }], { packSize: 5, minimumOrder: 7 })[0].recommendedUnits, 10);
+  assert.throws(() => recommendProcurement([
+    { productId: 'rice', forecastUnits: 1, status: 'forecast' }
+  ], [{ id: 'rice', stockQuantity: 0 }], { packSize: 5, minimumOrder: 6, maximumOrder: 8 }), /cannot fit the pack size/);
   const invalidStock = recommendProcurement([
     { productId: 'milk', forecastUnits: 4, status: 'forecast' }
   ], [{ id: 'milk', stockQuantity: 1.5 }]);
