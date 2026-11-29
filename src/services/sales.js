@@ -37,8 +37,10 @@ function fulfilledProductUnits(orders) {
       if (!item || typeof item !== 'object') continue;
       const productId = String(item.productId || item.product_id || '').trim();
       const quantity = item.quantity;
-      if (!productId || !Number.isSafeInteger(quantity) || quantity <= 0) continue;
-      quantities.set(productId, (quantities.get(productId) || 0) + quantity);
+      const currentUnits = quantities.get(productId) || 0;
+      if (!productId || !Number.isSafeInteger(quantity) || quantity <= 0
+          || !Number.isSafeInteger(currentUnits + quantity)) continue;
+      quantities.set(productId, currentUnits + quantity);
     }
   }
   return [...quantities.entries()]
