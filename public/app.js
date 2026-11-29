@@ -1001,9 +1001,9 @@ function productCard(p) {
         <div class="qty">
           <button aria-label="Decrease ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',-1)" ${q === 0 ? 'disabled' : ''}>−</button>
           <span>${q}</span>
-          <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',1)" ${none || q >= p.stockQuantity ? 'disabled' : ''}>+</button>
+          <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',1)" ${none || q >= p.stockQuantity || q >= 100 ? 'disabled' : ''}>+</button>
         </div>
-        <button class="primary" ${none || q >= p.stockQuantity ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : q >= p.stockQuantity ? 'Max stock' : q ? 'Add more' : 'Add'}</button>
+        <button class="primary" ${none || q >= p.stockQuantity || q >= 100 ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : q >= 100 ? 'Order limit reached' : q >= p.stockQuantity ? 'Max stock' : q ? 'Add more' : 'Add'}</button>
       </div>
     </article>
   `;
