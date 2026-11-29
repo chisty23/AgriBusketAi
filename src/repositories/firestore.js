@@ -6,6 +6,7 @@ const collections = {
   products: 'products',
   orders: 'orders',
   receipts: 'stockReceipts',
+  stockLots: 'stockLots',
   deliveries: 'deliveries'
 };
 
