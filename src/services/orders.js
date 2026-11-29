@@ -27,8 +27,12 @@ function calculateOrderItems(quantities, productsById) {
       error.status = 409;
       throw error;
     }
-    if (product.stockQuantity !== undefined
-        && (!Number.isSafeInteger(product.stockQuantity) || product.stockQuantity < 0)) {
+    if (product.stockQuantity === undefined) {
+      const error = new Error(`Product "${product.name}" has no verified stock quantity. Contact the store before ordering.`);
+      error.status = 409;
+      throw error;
+    }
+    if (!Number.isSafeInteger(product.stockQuantity) || product.stockQuantity < 0) {
       const error = new Error(`Product "${product.name}" has an invalid stock quantity.`);
       error.status = 409;
       throw error;
@@ -39,7 +43,7 @@ function calculateOrderItems(quantities, productsById) {
       throw error;
     }
     const unitPrice = Number(product.price);
-    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
       const error = new Error(`Product "${productId}" has an invalid price.`);
       error.status = 409;
       throw error;
