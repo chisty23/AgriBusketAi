@@ -1152,7 +1152,7 @@ function renderReview() {
         <ul class="review-list">
           ${Object.entries(basket).map(([id, q]) => {
             const p = products.find(x => x.id === id);
-            return `<li><span>${p.name}, ${p.detail}<br><span class="item-detail">× ${q}</span></span><strong>${money(p.price * q)}</strong></li>`;
+            return `<li><span>${escapeHtml(p.name)}, ${escapeHtml(p.detail)}<br><span class="item-detail">× ${escapeHtml(q)}</span></span><strong>${money(p.price * q)}</strong></li>`;
           }).join('')}
         </ul>
         <div class="review-block">
