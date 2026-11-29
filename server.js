@@ -264,11 +264,15 @@ function assistantAnswer(intent, data, bangla) {
       : `Forecast units per week from the available 4-week order history: ${available.map(item => `${item.productId} ${item.forecastUnits}`).join(', ')}.`;
   }
   if (intent === 'procurement') {
-    const known = data.filter(item => item.recommendedUnits !== null);
-    if (!known.length) return bangla ? 'চাহিদার ইতিহাস বা নির্ভরযোগ্য মজুতের পরিমাণ অনুপস্থিত; কেনার পরিমাণ গণনা করা যায়নি।' : 'Purchase quantities cannot be calculated: demand history or numeric stock levels are unavailable.';
-    return bangla
-      ? `প্রশাসকের অনুমোদন প্রয়োজন—প্রস্তাবিত ক্রয়: ${known.map(item => `${item.productId} ${item.recommendedUnits}`).join(', ')} ইউনিট।`
-      : `Administrator approval required. Suggested purchase quantities: ${known.map(item => `${item.productId} ${item.recommendedUnits}`).join(', ')} units.`;
+    const required = data.filter(item => item.status === 'requires_administrator_approval' && item.recommendedUnits > 0);
+    if (required.length) {
+      return bangla
+        ? `প্রশাসকের অনুমোদন প্রয়োজন—প্রস্তাবিত ক্রয়: ${required.map(item => `${item.productId} ${item.recommendedUnits}`).join(', ')} ইউনিট।`
+        : `Administrator approval required. Suggested purchase quantities: ${required.map(item => `${item.productId} ${item.recommendedUnits}`).join(', ')} units.`;
+    }
+    const insufficient = data.some(item => ['insufficient_history', 'stock_quantity_unavailable'].includes(item.status));
+    if (insufficient) return bangla ? 'চাহিদার ইতিহাস বা নির্ভরযোগ্য মজুতের পরিমাণ অনুপস্থিত; কেনার পরিমাণ গণনা করা যায়নি।' : 'Purchase quantities cannot be calculated for some products because demand history or numeric stock is unavailable.';
+    return bangla ? 'বর্তমান পূর্বাভাস ও রেকর্ড করা মজুত অনুযায়ী এখন কোনো ক্রয়ের প্রয়োজন নেই।' : 'No purchase is currently recommended from the available forecast and recorded stock.';
   }
   if (intent === 'inventory_risks') {
     const risks = data.spoilageRisks;
