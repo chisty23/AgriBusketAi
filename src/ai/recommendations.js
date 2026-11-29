@@ -26,7 +26,7 @@ function recommendBasket(products, orders, budget, preferredProductIds) {
     .sort((a, b) =>
       Number(preferred.has(b.id)) - Number(preferred.has(a.id))
       || (frequency.get(b.id) || 0) - (frequency.get(a.id) || 0)
-      || a.id.localeCompare(b.id));
+      || String(a.name || a.id).localeCompare(String(b.name || b.id)));
 
   let remaining = budget;
   const items = [];
@@ -42,7 +42,7 @@ function recommendBasket(products, orders, budget, preferredProductIds) {
     items,
     total: budget - remaining,
     remainingBudget: remaining,
-    basis: hasPurchaseHistory ? 'purchase_history_and_preferences' : 'preferences_only'
+    basis: hasPurchaseHistory ? 'purchase_history' : 'catalogue_order'
   };
 }
 
