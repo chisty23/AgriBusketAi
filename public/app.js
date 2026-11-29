@@ -776,6 +776,7 @@ function handleBrandClick() {
 function getNavLinks() {
   if (!isLoggedIn || !currentUser) {
     return [
+      ['catalogue', 'Catalogue'],
       ['account', 'Sign In'],
       ['signup', 'Register']
     ];
@@ -828,13 +829,17 @@ function paintNav() {
 }
 
 function showPage(p) {
-  // If not authenticated: lock all app features and route directly to Sign In / Register
+  // Guests may browse the public catalogue, but all account and ordering actions require sign-in.
   if (!isLoggedIn || !currentUser) {
-    if (p === 'signup') {
-      authMode = 'signup';
-    } else {
-      authMode = 'login';
+    if (p === 'catalogue') {
+      page = 'catalogue';
+      paintNav();
+      renderCatalogue();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
     }
+    if (p === 'signup') authMode = 'signup';
+    else authMode = 'login';
     page = 'account';
     paintNav();
     renderAccount();
@@ -2899,7 +2904,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // If not signed in: Lock out catalogue/basket and show Sign In portal
+  // Guests can browse the catalogue; ordering still requires an authenticated customer account.
   currentUser = null;
   isLoggedIn = false;
   basket = {};
@@ -2907,5 +2912,5 @@ document.addEventListener('DOMContentLoaded', async () => {
   authMode = 'login';
   updateHeaderDOM();
   paintNav();
-  showPage('account');
+  showPage('catalogue');
 });
