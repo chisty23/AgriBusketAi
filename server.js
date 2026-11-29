@@ -805,12 +805,13 @@ app.post('/api/procurement/receipt', requireAuth, requireRole('operations'), asy
   const acceptedUnits = Number(input.accepted_units);
   const rejectedUnits = Number(input.rejected_units);
   const unitCost = Number(input.unit_cost);
-  if (typeof input.productId !== 'string' || typeof input.supplier_name !== 'string'
-      || !input.supplier_name.trim()
+  if (typeof input.productId !== 'string' || !input.productId.trim()
+      || typeof input.supplier_name !== 'string' || !input.supplier_name.trim() || input.supplier_name.trim().length > 120
       || !Number.isSafeInteger(receivedUnits) || !Number.isSafeInteger(acceptedUnits) || !Number.isSafeInteger(rejectedUnits)
       || receivedUnits <= 0 || acceptedUnits < 0 || rejectedUnits < 0
-      || acceptedUnits + rejectedUnits !== receivedUnits || !Number.isFinite(unitCost) || unitCost < 0) {
-    return fail(res, 400, 'A product, supplier, valid units, and non-negative unit cost are required; accepted plus rejected must equal received.');
+      || acceptedUnits + rejectedUnits !== receivedUnits || !Number.isFinite(unitCost) || unitCost < 0 || unitCost > 10000000
+      || (input.rejection_reason !== undefined && (typeof input.rejection_reason !== 'string' || input.rejection_reason.length > 255))) {
+    return fail(res, 400, 'Enter a product, supplier (up to 120 characters), valid whole-unit counts, non-negative unit cost, and a rejection reason of at most 255 characters.');
   }
   const productRef = db.collection(collections.products).doc(input.productId);
   const receiptRef = db.collection(collections.receipts).doc();
