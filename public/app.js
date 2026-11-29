@@ -1027,7 +1027,7 @@ function renderBasket() {
         <div class="review-block">
           <div class="small-label">Delivery schedule</div>
           <div class="choice-row">
-            ${[['One-time', 'A single delivery'], ['Weekly', 'Next cycle 16 Nov 2026'], ['Monthly', 'schedule preference only']].map(([s, t]) => `
+            ${[['One-time', 'A single delivery'], ['Weekly', 'Weekly preference'], ['Bi-weekly', 'Every two weeks preference'], ['Monthly', 'Monthly preference']].map(([s, t]) => `
               <button class="choice ${schedule === s ? 'active' : ''}" onclick="setSchedule('${s}')">
                 <strong>${s}</strong>
                 <small>${t}</small>
