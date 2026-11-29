@@ -29,6 +29,39 @@ test('protected API routes reject unauthenticated requests', async t => {
 });
 
 
+
+test('registration rejects unsupported schedule and delivery areas before creating accounts', async t => {
+  const server = app.listen(0);
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await new Promise(resolve => server.once('listening', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/api/profile`;
+  const base = {
+    email: 'customer@example.com',
+    password: 'ValidPassword123',
+    full_name: 'Test Customer',
+    phone: '01700000000',
+    delivery_address: 'House 1, Dhaka',
+    delivery_schedule: 'Weekly',
+    delivery_area: 'Mirpur 10'
+  };
+
+  const badSchedule = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...base, delivery_schedule: 'Every day' })
+  });
+  assert.equal(badSchedule.status, 400);
+  assert.match((await badSchedule.json()).message, /Delivery schedule/);
+
+  const badArea = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...base, delivery_area: 'Somewhere else' })
+  });
+  assert.equal(badArea.status, 400);
+  assert.match((await badArea.json()).message, /delivery area/i);
+});
+
 test('Render liveness endpoint responds without requiring Firebase', async t => {
   const server = app.listen(0);
   t.after(() => new Promise(resolve => server.close(resolve)));
