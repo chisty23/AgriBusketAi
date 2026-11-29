@@ -1,7 +1,10 @@
 const excludedStatuses = new Set(['Cancelled', 'Failed', 'Skipped']);
 
 function asDate(value) {
-  if (value && typeof value.toDate === 'function') return value.toDate();
+  if (value && typeof value.toDate === 'function') {
+    const date = value.toDate();
+    return date instanceof Date && !Number.isNaN(date.getTime()) ? date : null;
+  }
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }
@@ -24,9 +27,9 @@ function forecastDemand(orders, productIds, options) {
 
     const weekIndex = Math.floor((now.getTime() - createdAt.getTime()) / (7 * 24 * 60 * 60 * 1000));
     for (const item of order.items || []) {
-      const id = item.productId || item.product_id || item.id;
-      const quantity = Number(item.quantity);
-      if (totals.has(id) && Number.isFinite(quantity) && quantity > 0) {
+      const id = String(item.productId || item.product_id || item.id || '').trim();
+      const quantity = item.quantity;
+      if (totals.has(id) && Number.isSafeInteger(quantity) && quantity > 0) {
         totals.set(id, totals.get(id) + quantity);
         activeWeeksByProduct.get(id).add(weekIndex);
       }
