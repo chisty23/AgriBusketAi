@@ -1083,8 +1083,14 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
   if (typeof question !== 'string' || !question.trim() || question.length > 1000) {
     return fail(res, 400, 'Question must be a non-empty string of at most 1000 characters.');
   }
+  const history = Array.isArray(req.body && req.body.history)
+    ? req.body.history.filter(message => message && ['user', 'assistant'].includes(message.role)
+      && typeof message.content === 'string' && message.content.trim())
+      .slice(-12).map(message => ({ role: message.role, content: message.content.trim().slice(0, 2000) }))
+    : [];
+  const contextForIntent = [...history.filter(message => message.role === 'user').map(message => message.content), question.trim()].join(' ');
   const models = (process.env.OPENROUTER_MODELS || 'openai/gpt-4o-mini').split(',').map(model => model.trim()).filter(Boolean);
-  const intent = await classifyBusinessQuestion(question.trim(), {
+  const intent = await classifyBusinessQuestion(contextForIntent, {
     apiKey: process.env.OPENROUTER_API_KEY,
     models
   });
@@ -1096,8 +1102,12 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
   const groundedData = clean(result.data);
   const generatedAnswer = await generateBusinessAnswer(question.trim(), result.intent, groundedData, {
     apiKey: process.env.OPENROUTER_API_KEY,
-    models
+    models,
+    history: [...history, { role: 'user', content: question.trim() }]
   });
+  if (!generatedAnswer && process.env.OPENROUTER_API_KEY) {
+    return res.status(502).json({ success: false, message: 'The AI provider did not return an answer. Check the OpenRouter model, API key permissions, and Render logs, then try again.' });
+  }
   return res.json({
     success: true,
     answer: generatedAnswer || assistantAnswer(result.intent, result.data, bangla),

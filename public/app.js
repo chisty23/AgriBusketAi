@@ -2017,6 +2017,7 @@ let stockReceipts = [];
 let inventorySummary = null;
 let salesReport = null;
 let assistantReply = null;
+let assistantConversation = [];
 let basketRecommendation = null;
 let deliveryGroups = null;
 let basketBudget = 5000;
@@ -2211,16 +2212,21 @@ async function askBusinessAssistant(event) {
   if (event) event.preventDefault();
   const input = document.getElementById('business-question');
   const question = input ? input.value.trim() : '';
-  if (!question) return notify('Enter a business question first.');
+  if (!question) return notify('Enter a question first.');
+  assistantConversation.push({ role: 'user', content: question });
+  assistantConversation = assistantConversation.slice(-12);
   try {
     const response = await apiFetch(`${API_BASE_URL}/api/ai/business-assistant`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question })
+      body: JSON.stringify({ question, history: assistantConversation.slice(0, -1) })
     });
     assistantReply = await readApiResponse(response);
+    assistantConversation.push({ role: 'assistant', content: assistantReply.answer });
+    assistantConversation = assistantConversation.slice(-12);
     renderProcurement();
   } catch (err) {
+    assistantConversation.pop();
     notify(`Assistant request failed: ${err.message}`);
   }
 }
@@ -2751,14 +2757,16 @@ function renderProcurement() {
     </div>
     <section class="panel" style="margin-top:20px">
       <h2>Bangla / English business assistant</h2>
-      <p class="detail">Answers are derived from authorized Firestore records; unsupported facts are reported as unavailable.</p>
+      <p class="detail">Chat naturally in Bangla or English. Business figures are grounded in authorized Firestore records.</p>
+      <div class="assistant-chat" aria-live="polite" style="display:grid;gap:10px;margin:14px 0;max-height:360px;overflow:auto">
+        ${assistantConversation.map(message => `<div class="callout" style="white-space:pre-wrap"><strong>${message.role === 'user' ? 'You' : 'AgriBasket AI'}</strong><br>${escapeHtml(message.content)}</div>`).join('') || '<p class="detail">Ask a question or start with a greeting.</p>'}
+      </div>
       <form onsubmit="askBusinessAssistant(event)">
         <div class="form-row">
-          <input id="business-question" class="form-input" maxlength="1000" placeholder="এই সপ্তাহে কত টাকার পণ্য বিক্রি হয়েছে?" required />
-          <button class="primary" type="submit">Ask</button>
+          <input id="business-question" class="form-input" maxlength="1000" placeholder="Ask anything about your business..." required />
+          <button class="primary" type="submit">Send</button>
         </div>
       </form>
-      ${assistantReply ? `<div class="callout">${escapeHtml(assistantReply.answer)}</div>` : ''}
     </section>
   `;
 }
