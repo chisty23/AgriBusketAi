@@ -432,3 +432,59 @@ test('small talk matching does not swallow business questions', () => {
     assert.equal(smallTalkReply(question), null, question);
   }
 });
+
+
+test('conversational assistant uses the full recent dialogue without injecting business facts', async () => {
+  const { generateConversationalAnswer } = require('../src/ai/openrouter');
+  const originalFetch = global.fetch;
+  let requestBody;
+  global.fetch = async (_url, options) => {
+    requestBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: 'That sounds like a difficult day. Want to tell me what happened?' } }] })
+    };
+  };
+  try {
+    const answer = await generateConversationalAnswer('I had a bad day.', {
+      apiKey: 'test-key',
+      models: ['test/model'],
+      history: [
+        { role: 'user', content: 'How are you?' },
+        { role: 'assistant', content: "I'm doing well, thanks." }
+      ]
+    });
+    assert.match(answer, /difficult day/i);
+    assert.equal(requestBody.messages[1].content, 'How are you?');
+    assert.equal(requestBody.messages[2].content, "I'm doing well, thanks.");
+    assert.equal(requestBody.messages[3].content, 'I had a bad day.');
+    assert.equal(requestBody.messages.some(message => String(message.content).includes('Current verified business context')), false);
+    assert.match(requestBody.messages[0].content, /Talk naturally/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('conversational assistant matches Bangla and Banglish language', async () => {
+  const { generateConversationalAnswer } = require('../src/ai/openrouter');
+  const originalFetch = global.fetch;
+  const prompts = [];
+  global.fetch = async (_url, options) => {
+    prompts.push(JSON.parse(options.body).messages[0].content);
+    return { ok: true, json: async () => ({ choices: [{ message: { content: 'ঠিক আছে, বলুন।' } }] }) };
+  };
+  try {
+    await generateConversationalAnswer('আজ মন খারাপ', { apiKey: 'test', models: ['test/model'] });
+    await generateConversationalAnswer('amar mon kharap', { apiKey: 'test', models: ['test/model'] });
+    assert.match(prompts[0], /Bangla using Bangla script/);
+    assert.match(prompts[1], /Banglish using Romanized Bangla/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('conversation fallback does not redirect users to the business menu', () => {
+  const { conversationFallback } = require('../src/ai/openrouter');
+  assert.match(conversationFallback('I had a bad day'), /conversation service/i);
+  assert.match(conversationFallback('আজ মন খারাপ'), /কথোপকথনের সেবা/);
+});
