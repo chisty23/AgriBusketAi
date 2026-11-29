@@ -128,7 +128,9 @@ function clearAuthSession() {
 async function readApiResponse(response) {
   const result = await response.json();
   if (!response.ok || !result.success) {
-    throw new Error(result.message || `Request failed (${response.status})`);
+    const error = new Error(result.message || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
   }
   return result;
 }
@@ -297,12 +299,15 @@ async function fetchSubscriberProfile(id) {
     return currentUser;
   } catch (err) {
     console.warn(`[AgriBasket API] Could not load profile #${id} from REST API:`, err.message);
-    clearAuthSession();
+    if ([401, 403].includes(err.status)) clearAuthSession();
     currentUser = null;
     isLoggedIn = false;
     role = 'guest';
     updateHeaderDOM();
     paintNav();
+    if (![401, 403].includes(err.status)) {
+      notify('AgriBasket could not verify your account right now. Your saved sign-in has been kept; try again when the service is available.');
+    }
     return null;
   }
 }
