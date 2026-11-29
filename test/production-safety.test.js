@@ -69,6 +69,7 @@ test('account deletion waits until failed deliveries are retried or formally clo
   assert.equal(canDeleteAccount([{ status: 'Preparing' }], []), false);
   assert.equal(canDeleteAccount([{ status: 'Delivered' }], [{ status: 'Dispatched' }]), false);
   assert.equal(canDeleteAccount([{ status: 'Cancelled' }], [{ status: 'Cancelled' }]), true);
+  assert.equal(canDeleteAccount([{ status: 'Cancelled' }], [{ status: 'Failed' }]), false);
   assert.equal(canDeleteAccount([], []), true);
 });
 
