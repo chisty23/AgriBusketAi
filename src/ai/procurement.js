@@ -30,7 +30,12 @@ function recommendProcurement(forecasts, products, constraints) {
 
     const need = Math.max(0, forecast.forecastUnits + safetyStock - stock);
     const packed = need === 0 ? 0 : Math.ceil(need / packSize) * packSize;
-    const recommendedUnits = need === 0 ? 0 : Math.min(maximumOrder, Math.max(minimumOrder, packed));
+    const minimumPacked = Math.ceil(minimumOrder / packSize) * packSize;
+    const maximumPacked = Math.floor(maximumOrder / packSize) * packSize;
+    if (minimumPacked > maximumPacked) {
+      throw new TypeError(`Procurement minimum and maximum cannot fit the pack size for product "${forecast.productId}".`);
+    }
+    const recommendedUnits = need === 0 ? 0 : Math.min(maximumPacked, Math.max(minimumPacked, packed));
     return {
       productId: forecast.productId,
       forecastUnits: forecast.forecastUnits,
