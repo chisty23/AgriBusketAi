@@ -2234,19 +2234,34 @@ async function updateOrderCycle(status) {
 }
 
 async function saveStockReceipt() {
+  const payload = {
+    productId: document.getElementById('receipt-product')?.value || '',
+    supplier_name: document.getElementById('receipt-supplier')?.value.trim() || '',
+    received_units: Number(document.getElementById('receipt-received')?.value),
+    accepted_units: Number(document.getElementById('receipt-accepted')?.value),
+    rejected_units: Number(document.getElementById('receipt-rejected')?.value),
+    unit_cost: Number(document.getElementById('receipt-unit-cost')?.value),
+    rejection_reason: document.getElementById('receipt-reason')?.value.trim() || ''
+  };
+  if (!payload.productId || !payload.supplier_name || payload.supplier_name.length > 120
+      || !Number.isSafeInteger(payload.received_units) || payload.received_units <= 0
+      || !Number.isSafeInteger(payload.accepted_units) || payload.accepted_units < 0
+      || !Number.isSafeInteger(payload.rejected_units) || payload.rejected_units < 0
+      || payload.accepted_units + payload.rejected_units !== payload.received_units
+      || !Number.isFinite(payload.unit_cost) || payload.unit_cost < 0 || payload.unit_cost > 10000000
+      || payload.rejection_reason.length > 255) {
+    return notify('Check supplier, whole-unit counts, unit cost, and rejection reason. Accepted plus rejected units must equal received units.');
+  }
+  const button = document.getElementById('receipt-submit');
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Saving receipt...';
+  }
   try {
     const res = await apiFetch(`${API_BASE_URL}/api/procurement/receipt`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        productId: document.getElementById('receipt-product')?.value || '',
-        supplier_name: document.getElementById('receipt-supplier')?.value.trim() || '',
-        received_units: Number(document.getElementById('receipt-received')?.value),
-        accepted_units: Number(document.getElementById('receipt-accepted')?.value),
-        rejected_units: Number(document.getElementById('receipt-rejected')?.value),
-        unit_cost: Number(document.getElementById('receipt-unit-cost')?.value),
-        rejection_reason: document.getElementById('receipt-reason')?.value.trim() || ''
-      })
+      body: JSON.stringify(payload)
     });
     const data = await readApiResponse(res);
     notify(`Stock receipt ${data.receiptId} saved.`);
@@ -2254,6 +2269,11 @@ async function saveStockReceipt() {
     renderProcurement();
   } catch (err) {
     notify(`Stock receipt failed: ${err.message}`);
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Save stock receipt';
+    }
   }
 }
 
@@ -2609,7 +2629,7 @@ function renderProcurement() {
           <div class="form-group"><label class="form-label" for="receipt-rejected">Rejected units</label><input id="receipt-rejected" class="form-input" type="number" min="0" required /></div>
         </div>
         <div class="form-group"><label class="form-label" for="receipt-reason">Rejection reason</label><input id="receipt-reason" class="form-input" maxlength="255" /></div>
-        <button class="primary" onclick="saveStockReceipt()">Save stock receipt</button>
+        <button id="receipt-submit" class="primary" onclick="saveStockReceipt()">Save stock receipt</button>
       </section>
       <section class="panel">
         <h2>Inventory risk check</h2>
