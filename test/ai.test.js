@@ -228,6 +228,36 @@ test('assistant local intent classifier recognizes Bangla and English topics', (
   assert.equal(localIntent('আগামী সপ্তাহে কত কেজি আলু কিনতে হবে?'), 'procurement');
 });
 
+test('intent classification uses the latest message and keeps earlier turns as context', async () => {
+  const { classifyBusinessQuestion } = require('../src/ai/openrouter');
+  assert.equal(await classifyBusinessQuestion('2+3=?', { history: [
+    { role: 'user', content: 'এই সপ্তাহে কত বিক্রি?' },
+    { role: 'assistant', content: 'গত ৭ দিনে বিক্রির তথ্য...' }
+  ] }), 'unknown');
+
+  const originalFetch = global.fetch;
+  let messages;
+  global.fetch = async (_url, options) => {
+    messages = JSON.parse(options.body).messages;
+    return { ok: true, json: async () => ({ choices: [{ message: { content: '{"intent":"unknown"}' } }] }) };
+  };
+  try {
+    const intent = await classifyBusinessQuestion('2+3=?', {
+      apiKey: 'test-key',
+      models: ['test/model'],
+      history: [
+        { role: 'user', content: 'এই সপ্তাহে কত বিক্রি?' },
+        { role: 'assistant', content: 'গত ৭ দিনে বিক্রির তথ্য...' }
+      ]
+    });
+    assert.equal(intent, 'unknown');
+    assert.equal(messages.at(-1).content, '2+3=?');
+    assert.equal(messages[1].content, 'এই সপ্তাহে কত বিক্রি?');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('stock restocking requires reliable counts and does not reactivate removed products', () => {
   assert.deepEqual(restockedProduct({ stockQuantity: 0 }, 3), {
     stockQuantity: 3,

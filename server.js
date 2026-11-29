@@ -1106,11 +1106,11 @@ app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), r
       language: bangla ? 'bn' : 'en'
     });
   }
-  const contextForIntent = [...history.filter(message => message.role === 'user').map(message => message.content), question.trim()].join(' ');
   const models = (process.env.OPENROUTER_MODELS || 'openai/gpt-4o-mini').split(',').map(model => model.trim()).filter(Boolean);
-  const intent = await classifyBusinessQuestion(contextForIntent, {
+  const intent = await classifyBusinessQuestion(question.trim(), {
     apiKey: process.env.OPENROUTER_API_KEY,
-    models
+    models,
+    history
   });
   if (intent === 'unknown') {
     const conversationalAnswer = await generateConversationalAnswer(question.trim(), {
