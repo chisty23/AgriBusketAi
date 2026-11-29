@@ -79,7 +79,15 @@ test('basket recommendations stay within budget and delivery grouping uses area 
     { status: 'Cancelled', items: [{ productId: 'rice', quantity: 10 }] }
   ], 100, []);
   assert.equal(pendingOnly.basis, 'preferences_only');
-  assert.deepEqual(pendingOnly.items.map(item => item.productId), ['rice', 'dal']);
+  assert.deepEqual(pendingOnly.items.map(item => item.productId), ['dal']);
+  const deliveredHistory = recommendBasket([
+    { id: 'rice', price: 100, stockQuantity: 5 },
+    { id: 'dal', price: 50, stockQuantity: 5 }
+  ], [
+    { status: 'Delivered', items: [{ productId: 'rice', quantity: 2 }] }
+  ], 100, []);
+  assert.equal(deliveredHistory.basis, 'purchase_history_and_preferences');
+  assert.deepEqual(deliveredHistory.items.map(item => item.productId), ['rice']);
 
   const result = recommendBasket([
     { id: 'rice', price: 420, stockQuantity: 2 },
