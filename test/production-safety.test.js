@@ -145,6 +145,20 @@ test('sales reports include Firestore Timestamp values in the selected period', 
 });
 
 
+test('period sales ignores invalid revenue amounts and keeps totals in safe cents', () => {
+  const now = new Date('2026-11-29T00:00:00Z');
+  const result = periodSales([
+    { status: 'Delivered', createdAt: now, totalAmount: 100.25 },
+    { status: 'Delivered', createdAt: now, total_amount: 50.10 },
+    { status: 'Delivered', createdAt: now, totalAmount: -500 },
+    { status: 'Delivered', createdAt: now, totalAmount: 'not-money' },
+    { status: 'Delivered', createdAt: now, totalAmount: Number.MAX_SAFE_INTEGER },
+    { status: 'Failed', createdAt: now, totalAmount: 999 }
+  ], 7, now);
+  assert.equal(result.orders, 5);
+  assert.equal(result.revenue, 150.35);
+});
+
 test('sales totals ignore malformed product quantities and normalize product identifiers', () => {
   const result = fulfilledProductUnits([
     { status: 'Delivered', items: [
