@@ -1255,7 +1255,7 @@ function renderOrders() {
           <strong>${escapeHtml(lastOrder.id)}</strong>
           <div class="order-meta">Placed ${escapeHtml(lastOrder.date)}</div>
         </div>
-        <span class="status">${escapeHtml(lastOrder.cycleStatus === 'Paused' ? 'Paused' : lastOrder.cycleStatus === 'Skipped' ? 'Skipped' : lastOrder.status)}</span>
+        <span class="status">${escapeHtml(lastOrder.status)}</span>
       </header>
       <div class="timeline">
         ${steps.map((s, i) => `
@@ -1271,13 +1271,7 @@ function renderOrders() {
       <div class="order-meta" style="margin-top:14px">
         ${escapeHtml(lastOrder.schedule)} · <span id="orders-user-address">${currentUser ? escapeHtml(currentUser.delivery_address) : 'Delivery address'}</span> · ${money(lastOrder.total)} · pay on delivery
       </div>
-      <div style="display:flex;gap:9px;margin-top:16px;flex-wrap:wrap">
-        <button class="outline" onclick="updateOrderCycle('${lastOrder.cycleStatus === 'Paused' ? 'Active' : 'Paused'}')">
-          ${lastOrder.cycleStatus === 'Paused' ? 'Resume ' + lastOrder.schedule.toLowerCase() : 'Pause ' + lastOrder.schedule.toLowerCase()}
-        </button>
-        <button class="outline" onclick="updateOrderCycle('Skipped')">Skip this cycle</button>
-      </div>
-      <div class="callout">Pause and skip flags are saved on this order. Automatic recurring order generation and cutoff enforcement are not configured.</div>
+      <div class="callout">This checkout creates one order. The selected schedule is a delivery preference; automatic recurring orders and cutoff enforcement are not active.</div>
     </section>
     <div class="section-bar">
       <div>
