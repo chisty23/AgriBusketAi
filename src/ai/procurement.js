@@ -38,7 +38,18 @@ function recommendProcurement(forecasts, products, constraints) {
       };
     }
 
-    const need = Math.max(0, forecast.forecastUnits + safetyStock - stock);
+    const targetUnits = forecast.forecastUnits + safetyStock;
+    if (!Number.isSafeInteger(forecast.forecastUnits) || forecast.forecastUnits < 0
+        || !Number.isSafeInteger(targetUnits)) {
+      return {
+        productId: forecast.productId,
+        forecastUnits: forecast.forecastUnits,
+        stockUnits: stock,
+        recommendedUnits: null,
+        status: 'invalid_forecast'
+      };
+    }
+    const need = Math.max(0, targetUnits - stock);
     const packed = need === 0 ? 0 : Math.ceil(need / packSize) * packSize;
     const minimumPacked = Math.ceil(minimumOrder / packSize) * packSize;
     const maximumPacked = Math.floor(maximumOrder / packSize) * packSize;
