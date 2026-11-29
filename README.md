@@ -82,7 +82,7 @@ These changes are source-level fixes only. Automated tests do not prove live Fir
    npm run set-role -- courier@example.com delivery
    ```
 
-   The target user must already have registered and have a Firestore profile. They must refresh/sign in again to receive updated custom claims.
+   The target user must already have registered and have a Firestore profile. The script revokes existing sessions after changing the role, so the user must sign in again to receive the updated custom claims.
 
 ## Render deployment configuration
 
@@ -127,4 +127,4 @@ The supplied `database.sql` is a demo schema/fixture, not an export of the expir
 
 ## Tests
 
-`npm test` runs deterministic AI unit tests and verifies anonymous requests cannot access protected API routes. These tests do not contact Firebase, OpenRouter, or the expired SQL database. Live Firebase CRUD/auth, real stock transactions, and deployment remain unverified until Firebase resources and credentials are configured.
+`npm test` runs deterministic AI, inventory, courier-ownership, health, and API authorization tests. GitHub Actions also runs `node --check` on the frontend, backend, scripts, and test files. These checks do not contact Firebase, OpenRouter, or the expired SQL database. Live Firebase CRUD/auth, real stock transactions, and deployment remain unverified until Firebase resources and credentials are configured.
