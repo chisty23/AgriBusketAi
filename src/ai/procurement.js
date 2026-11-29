@@ -13,7 +13,17 @@ function recommendProcurement(forecasts, products, constraints) {
     const minimumOrder = Number(productConstraints.minimumOrder ?? options.minimumOrder ?? 0);
     const maximumOrder = Number(productConstraints.maximumOrder ?? options.maximumOrder ?? Number.MAX_SAFE_INTEGER);
 
-    if (![safetyStock, packSize, minimumOrder, maximumOrder].every(Number.isFinite)
+    if (product && product.active === false) {
+      return {
+        productId: forecast.productId,
+        forecastUnits: forecast.forecastUnits,
+        stockUnits: stock,
+        recommendedUnits: 0,
+        status: 'inactive_product'
+      };
+    }
+
+    if (![safetyStock, packSize, minimumOrder, maximumOrder].every(Number.isSafeInteger)
         || safetyStock < 0 || packSize < 1 || minimumOrder < 0 || maximumOrder < minimumOrder) {
       throw new TypeError(`Invalid procurement constraints for product "${forecast.productId}".`);
     }
@@ -28,15 +38,31 @@ function recommendProcurement(forecasts, products, constraints) {
       };
     }
 
-    const need = Math.max(0, forecast.forecastUnits + safetyStock - stock);
+    const targetUnits = forecast.forecastUnits + safetyStock;
+    if (!Number.isSafeInteger(forecast.forecastUnits) || forecast.forecastUnits < 0
+        || !Number.isSafeInteger(targetUnits)) {
+      return {
+        productId: forecast.productId,
+        forecastUnits: forecast.forecastUnits,
+        stockUnits: stock,
+        recommendedUnits: null,
+        status: 'invalid_forecast'
+      };
+    }
+    const need = Math.max(0, targetUnits - stock);
     const packed = need === 0 ? 0 : Math.ceil(need / packSize) * packSize;
-    const recommendedUnits = need === 0 ? 0 : Math.min(maximumOrder, Math.max(minimumOrder, packed));
+    const minimumPacked = Math.ceil(minimumOrder / packSize) * packSize;
+    const maximumPacked = Math.floor(maximumOrder / packSize) * packSize;
+    if (minimumPacked > maximumPacked) {
+      throw new TypeError(`Procurement minimum and maximum cannot fit the pack size for product "${forecast.productId}".`);
+    }
+    const recommendedUnits = need === 0 ? 0 : Math.min(maximumPacked, Math.max(minimumPacked, packed));
     return {
       productId: forecast.productId,
       forecastUnits: forecast.forecastUnits,
       stockUnits: stock,
       recommendedUnits,
-      status: 'requires_administrator_approval'
+      status: need === 0 ? 'stock_sufficient' : 'requires_administrator_approval'
     };
   });
 }

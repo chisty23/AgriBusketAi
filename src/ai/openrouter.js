@@ -11,9 +11,9 @@ const allowedIntents = new Set([
 function localIntent(text) {
   const value = String(text).toLowerCase();
   if (/sales|revenue|বিক্রি|টাকার|বিক্রয়/.test(value)) return 'sales_summary';
-  if (/top|popular|demand|চাহিদা|বেশি/.test(value)) return 'top_products';
   if (/buy|purchase|procure|কিনতে|কেনা|কিনবো/.test(value)) return 'procurement';
   if (/forecast|আগামী|পূর্বাভাস/.test(value)) return 'demand_forecast';
+  if (/top|popular|demand|চাহিদা|বেশি/.test(value)) return 'top_products';
   if (/spoil|expiry|expire|নষ্ট|মেয়াদ/.test(value)) return 'inventory_risks';
   if (/route|delivery|ডেলিভারি|রুট/.test(value)) return 'delivery_groups';
   return 'unknown';

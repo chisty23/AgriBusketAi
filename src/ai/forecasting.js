@@ -1,7 +1,10 @@
 const excludedStatuses = new Set(['Cancelled', 'Failed', 'Skipped']);
 
 function asDate(value) {
-  if (value && typeof value.toDate === 'function') return value.toDate();
+  if (value && typeof value.toDate === 'function') {
+    const date = value.toDate();
+    return date instanceof Date && !Number.isNaN(date.getTime()) ? date : null;
+  }
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }
@@ -15,31 +18,35 @@ function forecastDemand(orders, productIds, options) {
 
   const start = new Date(now.getTime() - weeks * 7 * 24 * 60 * 60 * 1000);
   const totals = new Map(productIds.map(id => [id, 0]));
-  const activeWeeks = new Set();
+  const activeWeeksByProduct = new Map(productIds.map(id => [id, new Set()]));
 
   for (const order of orders) {
     if (!order || order.status !== 'Delivered' || excludedStatuses.has(order.status)) continue;
     const createdAt = asDate(order.createdAt || order.created_at);
     if (!createdAt || createdAt < start || createdAt > now) continue;
 
-    activeWeeks.add(Math.floor((now.getTime() - createdAt.getTime()) / (7 * 24 * 60 * 60 * 1000)));
+    const weekIndex = Math.floor((now.getTime() - createdAt.getTime()) / (7 * 24 * 60 * 60 * 1000));
     for (const item of order.items || []) {
-      const id = item.productId || item.product_id || item.id;
-      const quantity = Number(item.quantity);
-      if (totals.has(id) && Number.isFinite(quantity) && quantity > 0) {
-        totals.set(id, totals.get(id) + quantity);
+      const id = String(item.productId || item.product_id || item.id || '').trim();
+      const quantity = item.quantity;
+      const currentUnits = totals.get(id);
+      if (totals.has(id) && Number.isSafeInteger(quantity) && quantity > 0
+          && Number.isSafeInteger(currentUnits + quantity)) {
+        totals.set(id, currentUnits + quantity);
+        activeWeeksByProduct.get(id).add(weekIndex);
       }
     }
   }
 
-  const enoughHistory = activeWeeks.size >= 2;
   return productIds.map(productId => {
     const units = totals.get(productId) || 0;
+    const observedWeeks = activeWeeksByProduct.get(productId).size;
+    const enoughHistory = observedWeeks >= 2;
     return {
       productId,
       horizonDays: weeks * 7,
       observedUnits: units,
-      observedWeeks: activeWeeks.size,
+      observedWeeks,
       forecastUnits: enoughHistory ? Math.ceil(units / weeks) : null,
       status: enoughHistory ? 'forecast' : 'insufficient_history'
     };

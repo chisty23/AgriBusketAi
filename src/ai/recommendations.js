@@ -3,11 +3,18 @@ function recommendBasket(products, orders, budget, preferredProductIds) {
     throw new TypeError('budget must be a non-negative number.');
   }
   const frequency = new Map();
+  let hasPurchaseHistory = false;
   for (const order of orders) {
-    if (['Cancelled', 'Failed', 'Skipped'].includes(order.status)) continue;
+    if (order.status !== 'Delivered') continue;
     for (const item of order.items || []) {
-      const id = item.productId || item.product_id || item.id;
-      frequency.set(id, (frequency.get(id) || 0) + Number(item.quantity || 0));
+      const id = String(item.productId || item.product_id || item.id || '').trim();
+      const quantity = item.quantity;
+      const currentUnits = frequency.get(id) || 0;
+      if (id && Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 100
+          && Number.isSafeInteger(currentUnits + quantity)) {
+        frequency.set(id, currentUnits + quantity);
+        hasPurchaseHistory = true;
+      }
     }
   }
 
@@ -21,7 +28,7 @@ function recommendBasket(products, orders, budget, preferredProductIds) {
     .sort((a, b) =>
       Number(preferred.has(b.id)) - Number(preferred.has(a.id))
       || (frequency.get(b.id) || 0) - (frequency.get(a.id) || 0)
-      || a.id.localeCompare(b.id));
+      || String(a.name || a.id).localeCompare(String(b.name || b.id)));
 
   let remaining = budget;
   const items = [];
@@ -37,7 +44,7 @@ function recommendBasket(products, orders, budget, preferredProductIds) {
     items,
     total: budget - remaining,
     remainingBudget: remaining,
-    basis: orders.length ? 'purchase_history_and_preferences' : 'preferences_only'
+    basis: hasPurchaseHistory ? 'purchase_history' : 'catalogue_order'
   };
 }
 

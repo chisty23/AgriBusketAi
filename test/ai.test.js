@@ -7,6 +7,7 @@ const { recommendBasket } = require('../src/ai/recommendations');
 const { groupDeliveriesByArea } = require('../src/ai/delivery');
 const { localIntent } = require('../src/ai/openrouter');
 const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('../src/services/orderInventory');
+const { failedDeliveryRetryUpdates } = require('../src/services/deliveryAccess');
 const {
   aggregateOrderItems,
   calculateOrderItems,
@@ -25,8 +26,20 @@ test('demand forecast excludes cancelled orders and refuses insufficient history
   ];
 
   const result = forecastDemand(orders, ['rice', 'dal'], { weeks: 4, now });
-  assert.deepEqual(result.map(item => item.forecastUnits), [2, 0]);
+  assert.deepEqual(result.map(item => item.forecastUnits), [2, null]);
+  assert.equal(result[0].observedWeeks, 2);
+  assert.equal(result[1].observedWeeks, 0);
+  assert.equal(result[1].status, 'insufficient_history');
   assert.equal(forecastDemand([], ['rice'], { now })[0].status, 'insufficient_history');
+
+  const overflow = forecastDemand([
+    { status: 'Delivered', createdAt: new Date('2026-11-20T00:00:00Z'), items: [{ productId: 'rice', quantity: 1 }] },
+    { status: 'Delivered', createdAt: new Date('2026-11-15T00:00:00Z'), items: [{ productId: 'rice', quantity: 1 }] },
+    { status: 'Delivered', createdAt: new Date('2026-11-14T00:00:00Z'), items: [{ productId: 'rice', quantity: Number.MAX_SAFE_INTEGER }] }
+  ], ['rice'], { weeks: 4, now });
+  assert.equal(overflow[0].observedUnits, 2);
+  assert.equal(overflow[0].observedWeeks, 2);
+  assert.equal(overflow[0].forecastUnits, 1);
 });
 
 test('procurement requires known stock and rounds to procurement pack size', () => {
@@ -42,7 +55,21 @@ test('procurement requires known stock and rounds to procurement pack size', () 
   const result = recommendProcurement(forecasts, products, { safetyStock: 1, packSize: 5 });
   assert.equal(result[0].recommendedUnits, 10);
   assert.equal(result[0].status, 'requires_administrator_approval');
+  const sufficient = recommendProcurement([
+    { productId: 'salt', forecastUnits: 2, status: 'forecast' }
+  ], [{ id: 'salt', stockQuantity: 10 }]);
+  assert.equal(sufficient[0].recommendedUnits, 0);
+  assert.equal(sufficient[0].status, 'stock_sufficient');
   assert.equal(result[1].recommendedUnits, null);
+  assert.equal(recommendProcurement([
+    { productId: 'oil', forecastUnits: 8, status: 'forecast' }
+  ], [{ id: 'oil', stockQuantity: 0 }], { packSize: 5, maximumOrder: 8 })[0].recommendedUnits, 5);
+  assert.equal(recommendProcurement([
+    { productId: 'dal', forecastUnits: 1, status: 'forecast' }
+  ], [{ id: 'dal', stockQuantity: 0 }], { packSize: 5, minimumOrder: 7 })[0].recommendedUnits, 10);
+  assert.throws(() => recommendProcurement([
+    { productId: 'rice', forecastUnits: 1, status: 'forecast' }
+  ], [{ id: 'rice', stockQuantity: 0 }], { packSize: 5, minimumOrder: 6, maximumOrder: 8 }), /cannot fit the pack size/);
   const invalidStock = recommendProcurement([
     { productId: 'milk', forecastUnits: 4, status: 'forecast' }
   ], [{ id: 'milk', stockQuantity: 1.5 }]);
@@ -51,6 +78,55 @@ test('procurement requires known stock and rounds to procurement pack size', () 
   assert.equal(recommendProcurement([
     { productId: 'rice', forecastUnits: 1, status: 'forecast' }
   ], [{ id: 'rice', stockQuantity: 3 }], { minimumOrder: 5 })[0].recommendedUnits, 0);
+});
+
+test('inventory flags zero stock and recognizes snake_case expiry fields', () => {
+  const now = new Date('2026-11-29T00:00:00Z');
+  const result = analyzeInventory([
+    { id: 'empty-rice', stock: 'Unavailable', stockQuantity: 0 },
+    { id: 'unknown', stock: 'Unverified' }
+  ], [
+    { id: 'lot-snake', productId: 'milk', expiry_date: '2026-11-30T00:00:00Z', quantity: 3 }
+  ], { now });
+  assert.deepEqual(result.lowStock, [{
+    productId: 'empty-rice',
+    productName: 'empty-rice',
+    stock: 0,
+    status: 'Out of stock'
+  }]);
+  assert.equal(result.spoilageDataAvailable, true);
+  assert.equal(result.spoilageRisks.length, 1);
+});
+
+test('inventory and procurement ignore inactive products when suggesting replenishment', () => {
+  const inventory = analyzeInventory([
+    { id: 'inactive-rice', active: false, stockQuantity: 0 },
+    { id: 'active-dal', active: true, stockQuantity: 0 }
+  ], []);
+  assert.deepEqual(inventory.lowStock.map(item => item.productId), ['active-dal']);
+  const recommendations = recommendProcurement([
+    { productId: 'inactive-rice', forecastUnits: 10, status: 'forecast' }
+  ], [{ id: 'inactive-rice', active: false, stockQuantity: 0 }]);
+  assert.equal(recommendations[0].recommendedUnits, 0);
+  assert.equal(recommendations[0].status, 'inactive_product');
+});
+
+test('procurement unit constraints must be whole numbers', () => {
+  assert.throws(() => recommendProcurement([
+    { productId: 'rice', forecastUnits: 8, status: 'forecast' }
+  ], [{ id: 'rice', stockQuantity: 2 }], { packSize: 2.5 }), /Invalid procurement constraints/);
+});
+
+test('procurement refuses unsafe forecast and safety-stock totals', () => {
+  const result = recommendProcurement([
+    { productId: 'rice', forecastUnits: Number.MAX_SAFE_INTEGER, status: 'forecast' },
+    { productId: 'dal', forecastUnits: -1, status: 'forecast' }
+  ], [
+    { id: 'rice', stockQuantity: 0 },
+    { id: 'dal', stockQuantity: 0 }
+  ], { safetyStock: 1 });
+  assert.deepEqual(result.map(item => item.status), ['invalid_forecast', 'invalid_forecast']);
+  assert.deepEqual(result.map(item => item.recommendedUnits), [null, null]);
 });
 
 test('inventory reports spoilage only when expiry dates exist', () => {
@@ -64,9 +140,56 @@ test('inventory reports spoilage only when expiry dates exist', () => {
     { id: 'lot-1', productId: 'onion', expiryDate: '2026-12-01T00:00:00Z', quantity: 5 }
   ], { now });
   assert.equal(knownExpiry.spoilageRisks[0].risk, 'high');
+  assert.equal(knownExpiry.stockLotCount, 1);
+  assert.equal(knownExpiry.lotsMissingExpiry, 0);
+  const partialExpiry = analyzeInventory(products, [
+    { id: 'lot-1', productId: 'onion', expiryDate: '2026-12-01T00:00:00Z', quantity: 5 },
+    { id: 'lot-2', productId: 'rice', quantity: 10 }
+  ], { now });
+  assert.equal(partialExpiry.spoilageDataAvailable, true);
+  assert.equal(partialExpiry.lotsMissingExpiry, 1);
+  const invalidExpiry = analyzeInventory(products, [
+    { id: 'lot-invalid', productId: 'rice', expiryDate: 'not-a-date', quantity: 2 }
+  ], { now });
+  assert.equal(invalidExpiry.spoilageDataAvailable, false);
+  assert.equal(invalidExpiry.lotsMissingExpiry, 1);
 });
 
 test('basket recommendations stay within budget and delivery grouping uses area only', () => {
+  const pendingOnly = recommendBasket([
+    { id: 'rice', price: 100, stockQuantity: 5 },
+    { id: 'dal', price: 50, stockQuantity: 5 }
+  ], [
+    { status: 'Preparing', items: [{ productId: 'dal', quantity: 10 }] },
+    { status: 'Cancelled', items: [{ productId: 'rice', quantity: 10 }] }
+  ], 100, []);
+  assert.equal(pendingOnly.basis, 'catalogue_order');
+  assert.deepEqual(pendingOnly.items.map(item => item.productId), ['dal']);
+  const deliveredHistory = recommendBasket([
+    { id: 'rice', price: 100, stockQuantity: 5 },
+    { id: 'dal', price: 50, stockQuantity: 5 }
+  ], [
+    { status: 'Delivered', items: [{ productId: 'rice', quantity: 2 }] }
+  ], 100, []);
+  assert.equal(deliveredHistory.basis, 'purchase_history');
+  assert.deepEqual(deliveredHistory.items.map(item => item.productId), ['rice']);
+  const malformedHistory = recommendBasket([
+    { id: 'rice', price: 100, stockQuantity: 5 },
+    { id: 'dal', price: 50, stockQuantity: 5 }
+  ], [{
+    status: 'Delivered',
+    items: [
+      { productId: ' rice ', quantity: 2 },
+      { productId: 'dal', quantity: '500' },
+      { productId: 'dal', quantity: 1.5 },
+      { productId: 'dal', quantity: -4 },
+      { productId: 'dal', quantity: Number.MAX_SAFE_INTEGER },
+      { productId: 'dal', quantity: 1 }
+    ]
+  }], 100, []);
+  assert.equal(malformedHistory.basis, 'purchase_history');
+  assert.deepEqual(malformedHistory.items.map(item => item.productId), ['rice']);
+
   const result = recommendBasket([
     { id: 'rice', price: 420, stockQuantity: 2 },
     { id: 'oil', price: 328, stock: 'Unavailable', stockQuantity: 10 },
@@ -79,8 +202,10 @@ test('basket recommendations stay within budget and delivery grouping uses area 
     { id: 'd1', clusterArea: 'Mirpur 10', status: 'Queued' },
     { id: 'd2', clusterArea: 'Mirpur 10', status: 'Dispatched' },
     { id: 'd3', clusterArea: 'Mirpur 11', status: 'Queued' },
-    { id: 'd4', clusterArea: 'Mirpur 10', status: 'Delivered' }
+    { id: 'd4', clusterArea: 'Mirpur 10', status: 'Delivered' },
+    { id: 'd5', status: 'Queued' }
   ]), [
+    { area: 'Area not set', deliveryIds: ['d5'] },
     { area: 'Mirpur 10', deliveryIds: ['d1', 'd2'] },
     { area: 'Mirpur 11', deliveryIds: ['d3'] }
   ]);
@@ -89,6 +214,7 @@ test('basket recommendations stay within budget and delivery grouping uses area 
 test('assistant local intent classifier recognizes Bangla and English topics', () => {
   assert.equal(localIntent('এই সপ্তাহে কত টাকার পণ্য বিক্রি হয়েছে?'), 'sales_summary');
   assert.equal(localIntent('Which products have high demand?'), 'top_products');
+  assert.equal(localIntent('What is the demand forecast for rice?'), 'demand_forecast');
   assert.equal(localIntent('আগামী সপ্তাহে কত কেজি আলু কিনতে হবে?'), 'procurement');
 });
 
@@ -159,6 +285,15 @@ test('basket recommendations never suggest more than recorded stock', () => {
   assert.deepEqual(invalidStock.items, []);
 });
 
+test('inventory reads Firestore Timestamp expiry values', () => {
+  const now = new Date('2026-11-29T12:00:00Z');
+  const result = analyzeInventory([], [
+    { id: 'timestamp-lot', productId: 'milk', expiryDate: { toDate: () => new Date('2026-11-30T12:00:00Z') }, quantity: 2 }
+  ], { now });
+  assert.equal(result.spoilageRisks.length, 1);
+  assert.equal(result.spoilageRisks[0].risk, 'high');
+});
+
 test('inventory marks lots that expired earlier today as expired', () => {
   const now = new Date('2026-11-29T12:00:00Z');
   const result = analyzeInventory([], [
@@ -190,4 +325,50 @@ test('cancellation prepares all stock restorations before any writes', () => {
     null
   );
   assert.deepEqual(stockRestorationUpdates([{ productId: 'rice', quantity: 2 }], new Map(), false), []);
+});
+
+
+test('failed delivery retry requeues only a matching failed order and delivery', () => {
+  const delivery = { id: 'order-1', orderId: 'order-1', status: 'Failed', assignedCourierUid: 'courier-1' };
+  const order = { id: 'order-1', status: 'Failed' };
+  assert.deepEqual(failedDeliveryRetryUpdates(delivery, order), {
+    delivery: {
+      status: 'Queued',
+      assignedCourierUid: null,
+      assignedCourierName: null,
+      assignedAt: null
+    },
+    order: { status: 'Preparing' }
+  });
+  assert.equal(failedDeliveryRetryUpdates({ ...delivery, status: 'Delivered' }, order), null);
+  assert.equal(failedDeliveryRetryUpdates(delivery, { ...order, status: 'Dispatched' }), null);
+  assert.equal(failedDeliveryRetryUpdates(delivery, { ...order, id: 'different-order' }), null);
+});
+
+
+test('demand forecast ignores malformed quantities and trims product identifiers', () => {
+  const now = new Date('2026-11-29T00:00:00Z');
+  const orders = [
+    { status: 'Delivered', createdAt: now, items: [
+      { productId: ' rice ', quantity: 2 },
+      { productId: 'rice', quantity: 3 },
+      { productId: 'rice', quantity: '100' },
+      { productId: 'rice', quantity: 1.5 },
+      { productId: 'rice', quantity: -2 }
+    ] },
+    { status: 'Delivered', createdAt: now, items: [{ productId: 'rice', quantity: 1 }] }
+  ];
+  const result = forecastDemand(orders, ['rice'], { weeks: 2, now });
+  assert.equal(result[0].observedUnits, 6);
+  assert.equal(result[0].forecastUnits, null);
+  assert.equal(result[0].observedWeeks, 1);
+});
+
+test('demand forecast safely ignores invalid Firestore Timestamp dates', () => {
+  const now = new Date('2026-11-29T00:00:00Z');
+  const result = forecastDemand([
+    { status: 'Delivered', createdAt: { toDate: () => new Date('invalid') }, items: [{ productId: 'rice', quantity: 2 }] }
+  ], ['rice'], { weeks: 2, now });
+  assert.equal(result[0].observedUnits, 0);
+  assert.equal(result[0].status, 'insufficient_history');
 });

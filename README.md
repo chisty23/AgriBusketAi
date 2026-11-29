@@ -7,7 +7,7 @@
 - Authentication: Firebase Authentication email/password; API verifies Firebase ID tokens.
 - Data: Firebase Firestore through a server-only Firebase Admin SDK repository.
 - AI: deterministic Node.js calculations; optional OpenRouter intent classification from the backend.
-- Hosting: Render web service serving both the static frontend and Express API from the same origin. The frontend calls relative `/api` paths.
+- Checked-in hosting configuration: Firebase Hosting serves `public/` and rewrites `/api/**` to the Cloud Run service `agribasket-api` in `us-central1`. The Dockerfile packages the Express API and static frontend for Cloud Run. No Render deployment configuration is checked into this repository; a separate manual Render deployment would need its own setup.
 
 Firestore collections are `users/{uid}`, `products/{productId}`, `orders/{orderId}` (items embedded), `stockReceipts/{receiptId}`, `deliveries/{deliveryId}`, and optional `stockLots/{lotId}`. User and order links use Firebase UIDs. Firestore rules deny direct client access; the API uses the Admin SDK.
 
@@ -21,12 +21,12 @@ Firestore collections are `users/{uid}`, `products/{productId}`, `orders/{orderI
 | Product catalogue and admin CRUD | Catalogue and operator add/edit/unavailable controls | Public read; operator-only mutations | `products/{productId}` | Partially implemented | Every sellable product now needs a verified non-negative integer `stockQuantity`; existing products must be reconciled with a physical count before ordering is enabled. |
 | Basket and price calculation | Quantity controls and totals | Server re-reads current product prices and stock inside the order transaction | Product docs; no persistent basket | Partially implemented | Unknown stock now blocks checkout. Basket remains browser-session state; payments are not integrated. |
 | Orders and delivery creation | Checkout and history; idempotency key | Transactionally stores order, items, and queued stop; rejects invalid quantities; transitions are constrained | `orders`, `deliveries`, product stock | Partially implemented | Requires Firebase integration testing and real numeric stock. No payment processing. |
-| Subscription pause/skip | Controls persist order-cycle flags | Own-order authorization | `cycleStatus` on order | Partially implemented | No recurring order scheduler, delivery cutoff enforcement, or future-cycle generator exists. |
+| Delivery schedule preference | Customer selects one-time, weekly, bi-weekly, or monthly at checkout | The selected value is stored on the order | `schedule` on order | Partially implemented | Each checkout creates one order. There are no pause/skip controls, recurring order scheduler, delivery cutoff enforcement, or future-cycle generator. |
 | Procurement and receipts | Live recommendation table and receipt form | Deterministic recommendations; operator-only receipt writes | Product stock and `stockReceipts` | Partially implemented | Numeric inventory and per-product procurement constraints are not present in the supplied SQL fixture; purchasing remains approval-only/manual. |
 | Delivery updates | Operations assigns a courier; courier sees assigned stops only | Assignment is checked on reads and status updates; only dispatched assigned stops can be completed | `deliveries` and matching `orders` | Partially implemented | Existing unassigned stops need assignment. Coordinates, proof-of-delivery, and optimized routing are not implemented. |
 | Sales reports/export | Report and CSV download | Delivered-order aggregates, limited to 1,000 recent orders | `orders` and `products` | Partially implemented | Validate against production data; larger reporting needs paginated/aggregated reporting. |
 | Forecasting | Procurement view | Four-week mean/ceiling forecast; requires activity in at least two weeks | Recent orders | Partially implemented | No forecast is returned when history is insufficient; not statistically validated for seasonality. |
-| Inventory/spoilage | Risk panel | Low-stock detection and 14-day expiry checks | Numeric product stock; optional `stockLots` | Partially implemented | No spoilage estimate without actual lot quantities and expiry dates. |
+| Inventory/spoilage | Risk panel | Low-stock detection and 14-day expiry checks | Numeric product stock; optional `stockLots` | Partially implemented | Lot expiry analysis reads optional `stockLots`, but no supported receipt-to-lot workflow or FIFO depletion/restoration exists. Do not treat lot quantities as current on-hand stock until those workflows are implemented. |
 | Personalized basket | Budget-based suggestions | Purchase-history-ranked deterministic basket, budget capped | Customer orders and products | Partially implemented | No explicit dietary/preferences profile or nutrition constraints. |
 | Bangla/English business assistant | Admin question form | Authorized data retrieval; deterministic answers; optional model classification with local fallback | Firestore business records | Partially implemented | Only supported intents are answered; results are limited by the source data. OpenRouter is not required for local intent fallback. |
 | File uploads | None found | None | Firebase Storage not required | Missing | Add only if product/customer upload functionality is requested. |
@@ -43,17 +43,40 @@ Firestore collections are `users/{uid}`, `products/{productId}`, `orders/{orderI
 
 ## Recent code review fixes
 
-The `audit-fixes-2026-11` branch contains these targeted changes:
+The `ux-and-product-management-fixes` branch contains these targeted changes:
 
 - Firebase Hosting now rewrites `/api/**` to the documented Cloud Run service `agribasket-api` in `us-central1`.
 - The browser uses same-origin `/api` requests when hosted, avoiding the old hardcoded Render API URL.
-- Inventory risk analysis now reports already-expired stock lots as `expired`, instead of silently omitting them.
-- Personalized basket suggestions now exclude inactive or zero-stock products and cap suggested quantities at recorded stock.
-- Regression tests cover expired lots and stock-limited recommendations.
-- Demand forecasting now counts delivered orders only, avoiding inflated demand from orders that are still being prepared or dispatched.
+- Inventory risk analysis reports already-expired lots, reads Firestore Timestamp expiry values, recognizes both camelCase and snake_case expiry fields, and includes zero-stock products in its low-stock alerts.
+- The Operations inventory panel identifies the affected products and distinguishes out-of-stock from low-stock records.
+- Personalized basket suggestions use completed purchases only, exclude inactive or zero-stock products, and cap suggested quantities at recorded stock.
+- Demand forecasting counts delivered orders only and checks history separately for each product before returning a forecast.
+- Procurement pack sizes, safety stock, and minimum/maximum quantities must be whole numbers.
+- Customer registration and profile updates accept only the subscription plans, schedules, and delivery areas offered by the interface.
+- Product details can be edited without inventing an unverified stock count; the editor uses a mobile-friendly form.
+- A stale or unavailable product in a customer's basket is identified and must be removed or corrected before checkout.
+- Catalogue category filters are built from active product data, so operator-created categories remain discoverable.
+- Courier failure reports use an in-app reason form instead of a browser prompt; failed delivery retries do not deduct stock again.
+- Delivery stops are grouped by their recorded delivery area, not an inferred Route A/Route B label.
+- Failed deliveries remain open for account-deletion checks until Operations retries them or closes the order after confirming the returned goods; closing restores stock.
+- Customer order history shows courier failure reasons and displays the real order status; pause/skip controls are removed because recurring orders are not active.
+- Courier completion is rejected if its linked order is missing, mismatched, or not in the Dispatched state.
+- Failed token refresh clears the expired session and returns the user to sign-in instead of leaving a stale signed-in interface.
+- Temporary profile API failures no longer erase a saved login session; the UI returns to guest mode with a retry message while retaining the token, and clears the session only for authorization failures.
+- Operations order-status updates validate and save optional outcome notes instead of referencing an undeclared variable.
+- Failed deliveries remain non-terminal for account deletion until Operations retries them or closes them after checking returned stock.
+- Assigning a legacy delivery stop now writes its matching order ID, so courier completion can validate the delivery/order link.
+- Local AI intent matching checks demand-forecast phrases before the broader high-demand/top-products rule.
+- If courier choices fail to load, Operations can still see the delivery stops.
+- Only the assigned courier can complete a dispatched delivery; the linked order and delivery status are updated together.
 - Basket and procurement recommendations reject malformed stock counts instead of treating fractional or negative counts as unlimited stock.
 - Stock receipt inputs require a non-empty supplier and safe integer quantities; malformed existing stock counts are rejected.
 - Cancellation restocking avoids writing totals outside JavaScript's safe integer range.
+- Product edits use Firestore transactions so concurrent checkouts and stock receipts do not silently overwrite stock deductions.
+- Demand forecasts and procurement recommendations reject unsafe cumulative unit totals; sales revenue is aggregated using validated cents.
+- Guest users can browse the catalogue without a signed-in profile.
+- Customer order history presents cancellations clearly, escapes displayed product data, and safely encodes record IDs in UI actions.
+
 - Orders now require a recorded safe-integer stock quantity; the customer catalogue blocks products with unknown or zero stock.
 - New products require an opening stock count, and demo seed products carry explicitly marked demo quantities.
 - Delivery stops are assigned to Firebase delivery-role accounts. Courier reads and delivery updates are restricted to the assigned UID; operations can reassign queued or dispatched stops.

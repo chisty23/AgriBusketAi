@@ -2,6 +2,7 @@ function validOrderItems(items) {
   return Array.isArray(items) && items.length > 0 && items.length <= 50
     && items.every(item => item && typeof (item.productId || item.id) === 'string'
       && (item.productId || item.id).trim().length > 0
+      && (item.productId || item.id).trim().length <= 128
       && Number.isInteger(Number(item.quantity))
       && Number(item.quantity) > 0 && Number(item.quantity) <= 100);
 }
@@ -9,7 +10,7 @@ function validOrderItems(items) {
 function aggregateOrderItems(items) {
   const quantities = new Map();
   for (const item of items) {
-    const id = item.productId || item.id;
+    const id = (item.productId || item.id).trim();
     quantities.set(id, (quantities.get(id) || 0) + Number(item.quantity));
   }
   if ([...quantities.values()].some(quantity => quantity > 100)) {

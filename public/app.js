@@ -94,7 +94,17 @@ async function apiFetch(url, options = {}, retry = true) {
     return apiFetch(url, options, false);
   } catch (error) {
     refreshRequest = null;
-    clearAuthSession();
+    if (isLoggedIn || currentUser) {
+      clearAuthSession();
+      currentUser = null;
+      isLoggedIn = false;
+      role = 'guest';
+      authMode = 'login';
+      showPage('account');
+      notify('Your session expired. Please sign in again.');
+    } else {
+      clearAuthSession();
+    }
     return response;
   }
 }
@@ -118,7 +128,9 @@ function clearAuthSession() {
 async function readApiResponse(response) {
   const result = await response.json();
   if (!response.ok || !result.success) {
-    throw new Error(result.message || `Request failed (${response.status})`);
+    const error = new Error(result.message || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
   }
   return result;
 }
@@ -127,6 +139,21 @@ async function readApiResponse(response) {
 // 2. HELPER UTILITIES & FORMATTERS
 // ----------------------------------------------------------------------------
 const money = n => 'Tk ' + Number(n).toLocaleString('en-BD');
+function basketItemProblem(product, quantity) {
+  if (!product) return 'This product is no longer available in the catalogue.';
+  if (product.active === false || product.stock === 'Unavailable') return 'This product is currently unavailable.';
+  if (!Number.isFinite(Number(product.price)) || Number(product.price) <= 0) return 'This product has an invalid price. Contact the store.';
+  if (!hasVerifiedStock(product)) return 'The store has not verified this product’s stock.';
+  if (quantity > product.stockQuantity) return `Only ${product.stockQuantity} unit(s) remain. Reduce the quantity.`;
+  if (quantity > 100) return 'The maximum is 100 units per product in one order.';
+  return '';
+}
+
+const basketHasUnavailableItems = () => Object.entries(basket).some(([id, quantity]) =>
+  basketItemProblem(products.find(item => item.id === id), quantity)
+);
+const basketHasTooManyProducts = () => Object.keys(basket).length > 50;
+
 const subtotal = () => Object.entries(basket).reduce((sum, [id, quantity]) => {
   const product = products.find(item => item.id === id);
   return sum + (product ? product.price * quantity : 0);
@@ -155,6 +182,10 @@ function getCurrentRole() {
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function jsArg(value) {
+  return "decodeURIComponent('" + encodeURIComponent(String(value)).replace(/'/g, '%27') + "')";
 }
 
 function notify(msg) {
@@ -251,7 +282,7 @@ function validateProfileForm(data) {
  */
 async function fetchSubscriberProfile(id) {
   try {
-    const response = await apiFetch(`${API_BASE_URL}/api/profile/${id}`);
+    const response = await apiFetch(`${API_BASE_URL}/api/profile/${encodeURIComponent(id)}`);
     const result = await readApiResponse(response);
 
     currentUser = result.data;
@@ -272,12 +303,15 @@ async function fetchSubscriberProfile(id) {
     return currentUser;
   } catch (err) {
     console.warn(`[AgriBasket API] Could not load profile #${id} from REST API:`, err.message);
-    clearAuthSession();
+    if ([401, 403].includes(err.status)) clearAuthSession();
     currentUser = null;
     isLoggedIn = false;
     role = 'guest';
     updateHeaderDOM();
     paintNav();
+    if (![401, 403].includes(err.status)) {
+      notify('AgriBasket could not verify your account right now. Your saved sign-in has been kept; try again when the service is available.');
+    }
     return null;
   }
 }
@@ -322,7 +356,7 @@ async function loginSubscriber(email, password) {
  * Send updated profile data to Node.js REST API: PUT /api/profile/:id
  */
 async function updateSubscriberProfile(id, updatedData) {
-  const response = await apiFetch(`${API_BASE_URL}/api/profile/${id}`, {
+  const response = await apiFetch(`${API_BASE_URL}/api/profile/${encodeURIComponent(id)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(updatedData)
@@ -384,7 +418,7 @@ function injectProfileIntoDOM(user) {
     'profile-area': user.delivery_area,
     'profile-next-delivery': user.next_delivery_date || 'Not scheduled',
     'profile-status': user.status || 'Active',
-    'profile-cutoff': user.order_cutoff || 'Sun 15 Nov, 8:00 pm',
+    'profile-cutoff': user.order_cutoff || 'Not configured',
     'profile-id-tag': `Subscriber #${user.id}`,
     'sidebar-name': user.full_name,
     'sidebar-email': user.email
@@ -423,8 +457,6 @@ function populateEditFormInputs(user) {
   const areaInput = document.getElementById('edit-area');
   if (areaInput) areaInput.value = user.delivery_area || 'Mirpur 10';
 
-  const nextDeliveryInput = document.getElementById('edit-next-delivery');
-  if (nextDeliveryInput) nextDeliveryInput.value = user.next_delivery_date || 'Monday, 23 Nov 2026';
 }
 
 // ----------------------------------------------------------------------------
@@ -545,9 +577,9 @@ async function handleSignup(event) {
       : 'Daily',
     delivery_area: areaInput ? areaInput.value : 'Mirpur 10',
     delivery_address: addressInput ? addressInput.value.trim() : (selectedRole === 'customer' ? '' : 'AgriBasket Hub, Mirpur, Dhaka'),
-    next_delivery_date: 'Monday, 23 Nov 2026',
+    next_delivery_date: 'Not scheduled',
     status: 'Active',
-    order_cutoff: 'Sun 15 Nov, 8:00 pm'
+    order_cutoff: 'Not configured'
   };
 
   // Client-side validation
@@ -626,26 +658,33 @@ async function handleProfileUpdate(event) {
 
   const alertBox = document.getElementById('edit-form-alert');
   const saveBtn = document.getElementById('save-profile-btn');
+  const isCustomer = (currentUser?.role || 'customer') === 'customer';
 
-  // Harvest form data
   const payload = {
     full_name: document.getElementById('edit-name')?.value.trim() || '',
     email: document.getElementById('edit-email')?.value.trim() || '',
-    phone: document.getElementById('edit-phone')?.value.trim() || '',
-    subscription_plan: document.getElementById('edit-plan')?.value || '',
-    delivery_schedule: document.getElementById('edit-schedule')?.value || 'Weekly',
-    delivery_address: document.getElementById('edit-address')?.value.trim() || '',
-    delivery_area: document.getElementById('edit-area')?.value || 'Mirpur 10',
-    next_delivery_date: document.getElementById('edit-next-delivery')?.value.trim() || ''
+    phone: document.getElementById('edit-phone')?.value.trim() || ''
   };
+
+  if (isCustomer) {
+    payload.subscription_plan = document.getElementById('edit-plan')?.value || '';
+    payload.delivery_schedule = document.getElementById('edit-schedule')?.value || 'Weekly';
+    payload.delivery_address = document.getElementById('edit-address')?.value.trim() || '';
+    payload.delivery_area = document.getElementById('edit-area')?.value || 'Mirpur 10';
+  }
 
   const passwordVal = document.getElementById('edit-password')?.value;
   if (passwordVal && passwordVal.trim()) {
     payload.password = passwordVal.trim();
   }
 
-  // 1. Client-side input validation
-  const validationError = validateProfileForm(payload);
+  const validationError = isCustomer
+    ? validateProfileForm(payload)
+    : (!payload.full_name ? 'Name cannot be empty.'
+      : !validateEmail(payload.email) ? 'Please provide a valid email address.'
+        : !payload.phone ? 'Phone number cannot be empty.'
+          : payload.password && payload.password.length < 8 ? 'Password must be at least 8 characters long.' : null);
+
   if (validationError) {
     if (alertBox) {
       alertBox.className = 'form-alert error';
@@ -662,22 +701,15 @@ async function handleProfileUpdate(event) {
   }
 
   try {
-    // 2. REST API Request (PUT /api/profile/:id)
     const updated = await updateSubscriberProfile(currentUser.id, payload);
-
-    // 3. Immediate DOM Update without full page reload
     injectProfileIntoDOM(updated);
     updateHeaderDOM();
 
     if (alertBox) {
       alertBox.className = 'form-alert success';
-      alertBox.textContent = 'Profile and subscription updated successfully.';
+      alertBox.textContent = 'Profile updated successfully.';
       alertBox.style.display = 'block';
-      setTimeout(() => {
-        if (alertBox) alertBox.style.display = 'none';
-      }, 3500);
     }
-
     notify('Profile updated successfully.');
   } catch (err) {
     console.error('Update error:', err);
@@ -700,7 +732,6 @@ function handleLogout() {
   currentUser = null;
   isLoggedIn = false;
   basket = {};
-  orderIdempotencyKey = null;
   orderIdempotencyKey = null;
   lastOrder = null;
   userEarlierOrders = [];
@@ -745,6 +776,7 @@ function handleBrandClick() {
 function getNavLinks() {
   if (!isLoggedIn || !currentUser) {
     return [
+      ['catalogue', 'Catalogue'],
       ['account', 'Sign In'],
       ['signup', 'Register']
     ];
@@ -754,7 +786,7 @@ function getNavLinks() {
 
   if (currentRole === 'operations') {
     return [
-      ['procurement', 'Procurement Hub'],
+      ['procurement', 'Operations Dashboard'],
       ['deliveries', 'Delivery Operations'],
       ['sales', 'Sales Reports'],
       ['account', 'Manager Profile']
@@ -785,7 +817,8 @@ function paintNav() {
     navEl.innerHTML = links.map(([id, label]) => {
       let isActive = false;
       if (!isLoggedIn) {
-        if (id === 'signup') isActive = (authMode === 'signup');
+        if (id === 'catalogue') isActive = (page === 'catalogue');
+        else if (id === 'signup') isActive = (authMode === 'signup');
         else if (id === 'account') isActive = (authMode === 'login');
       } else {
         isActive = (page === id);
@@ -797,13 +830,17 @@ function paintNav() {
 }
 
 function showPage(p) {
-  // If not authenticated: lock all app features and route directly to Sign In / Register
+  // Guests may browse the public catalogue, but all account and ordering actions require sign-in.
   if (!isLoggedIn || !currentUser) {
-    if (p === 'signup') {
-      authMode = 'signup';
-    } else {
-      authMode = 'login';
+    if (p === 'catalogue') {
+      page = 'catalogue';
+      paintNav();
+      renderCatalogue();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
     }
+    if (p === 'signup') authMode = 'signup';
+    else authMode = 'login';
     page = 'account';
     paintNav();
     renderAccount();
@@ -864,35 +901,53 @@ function hasVerifiedStock(product) {
 }
 
 function changeQty(id, delta) {
+  if (!isLoggedIn || !currentUser) {
+    notify('Please sign in to add products to your basket.');
+    showPage('account');
+    return;
+  }
   const p = products.find(x => x.id === id);
-  if (!p || p.stock === 'Unavailable' || !hasVerifiedStock(p) || p.stockQuantity === 0) return;
+  if (!p || p.active === false || p.stock === 'Unavailable' || !hasVerifiedStock(p) || p.stockQuantity === 0) return;
+  if (delta > 0 && (basket[id] || 0) >= 100) return notify('The maximum is 100 units per product in one order.');
+  if (delta > 0 && !(basket[id] || 0) && Object.keys(basket).length >= 50) return notify('A checkout can contain up to 50 different products.');
   if (delta > 0 && Number.isFinite(p.stockQuantity) && (basket[id] || 0) >= p.stockQuantity) {
     return notify('Requested quantity exceeds available stock.');
   }
   basket[id] = Math.max(0, (basket[id] || 0) + delta);
   if (!basket[id]) delete basket[id];
   orderIdempotencyKey = null;
+  paintNav();
   renderCatalogue();
 }
 
 function addItem(id) {
+  if (!isLoggedIn || !currentUser) {
+    notify('Please sign in to add products to your basket.');
+    showPage('account');
+    return;
+  }
   const product = products.find(p => p.id === id);
-  if (!product || product.stock === 'Unavailable' || !hasVerifiedStock(product) || product.stockQuantity === 0) {
+  if (!product || product.active === false || product.stock === 'Unavailable' || !hasVerifiedStock(product) || product.stockQuantity === 0) {
     return notify('This product is unavailable until the store verifies its stock.');
   }
+  if ((basket[id] || 0) >= 100) return notify('The maximum is 100 units per product in one order.');
+  if (!(basket[id] || 0) && Object.keys(basket).length >= 50) return notify('A checkout can contain up to 50 different products.');
   if (Number.isFinite(product.stockQuantity) && (basket[id] || 0) >= product.stockQuantity) {
     return notify('Requested quantity exceeds available stock.');
   }
   basket[id] = (basket[id] || 0) + 1;
   orderIdempotencyKey = null;
   paintNav();
+  renderCatalogue();
   notify(product.name + ' added to basket');
 }
 
 function basketQty(id, delta) {
   const product = products.find(item => item.id === id);
-  if (delta > 0 && (!hasVerifiedStock(product) || product.stockQuantity === 0
-      || (basket[id] || 0) >= product.stockQuantity)) {
+  if (delta > 0 && !(basket[id] || 0) && Object.keys(basket).length >= 50) return notify('A checkout can contain up to 50 different products.');
+  if (delta > 0 && (!product || product.active === false || product.stock === 'Unavailable'
+      || !hasVerifiedStock(product) || product.stockQuantity === 0
+      || (basket[id] || 0) >= product.stockQuantity || (basket[id] || 0) >= 100)) {
     return notify('Requested quantity exceeds verified available stock.');
   }
   basket[id] = Math.max(0, (basket[id] || 0) + delta);
@@ -912,39 +967,48 @@ function setSchedule(s) {
 // 8. PAGE RENDERING FUNCTIONS
 // ----------------------------------------------------------------------------
 
-function renderCatalogue() {
-  const cats = ['All', 'Rice and grains', 'Pulses', 'Oil', 'Produce', 'Spices'];
+function renderCatalogueProducts() {
+  const grid = document.getElementById('catalogue-products');
+  if (!grid) return;
   const list = products.filter(p =>
     p.active !== false &&
     (category === 'All' || p.category === category) &&
     (`${p.name} ${p.category} ${p.detail}`.toLowerCase().includes(query.toLowerCase()))
   );
+  grid.innerHTML = list.map(p => productCard(p)).join('')
+    || '<div class="panel">No products match that search.</div>';
+}
+
+function renderCatalogue() {
+  const cats = ['All', ...new Set(products
+    .filter(product => product.active !== false && typeof product.category === 'string' && product.category.trim())
+    .map(product => product.category.trim())
+    .sort((a, b) => a.localeCompare(b)))];
 
   app.innerHTML = `
     <div class="catalogue-top">
       <div>
         <div class="eyebrow">A pantry that follows your routine</div>
         <h1 class="page-title">Catalogue</h1>
-        <p class="subhead">${escapeHtml(currentUser.delivery_area || 'Mirpur 10')} cluster <span> · </span> active products <span> · </span> prices set by the operator</p>
+        <p class="subhead">${escapeHtml(currentUser?.delivery_area || 'Mirpur 10')} cluster <span> · </span> active products <span> · </span> prices set by the operator</p>
       </div>
-      <input class="search" aria-label="Search staples" placeholder="⌕  Search staples" value="${escapeHtml(query)}" oninput="query=this.value;renderCatalogue()" />
+      <input class="search" aria-label="Search staples" placeholder="⌕  Search staples" value="${escapeHtml(query)}" oninput="query=this.value;renderCatalogueProducts()" />
     </div>
     <div class="categories">
-      ${cats.map(c => `<button class="chip ${category === c ? 'active' : ''}" onclick="setCategory('${c}')">${c}</button>`).join('')}
+      ${cats.map(c => `<button class="chip ${category === c ? 'active' : ''}" onclick="setCategory(decodeURIComponent('${encodeURIComponent(c).replaceAll("'", '%27')}'))">${escapeHtml(c)}</button>`).join('')}
     </div>
-    <div class="grid">
-      ${list.map(p => productCard(p)).join('') || '<div class="panel">No products match that search.</div>'}
-    </div>
-    <p class="footnote">Pick only what your household needs. You can change, skip, or pause a future cycle before the cutoff.</p>
+    <div class="grid" id="catalogue-products"></div>
+    <p class="footnote">Choose a schedule preference for this order. Each checkout creates one order.</p>
   `;
+  renderCatalogueProducts();
 }
 
 function productCard(p) {
-  const q = basket[p.id] || 1;
+  const q = basket[p.id] || 0;
   const emoji = escapeHtml(p.emoji || '🧺');
   const verifiedStock = hasVerifiedStock(p);
   const none = p.stock === 'Unavailable' || !verifiedStock || p.stockQuantity === 0;
-  const stockLabel = !verifiedStock ? 'Stock not verified' : p.stockQuantity === 0 ? 'Out of stock' : p.stock;
+  const stockLabel = !verifiedStock ? 'Stock not verified' : p.stockQuantity === 0 ? 'Out of stock' : p.stock || 'In stock';
   const imgUrl = p.image_url || '';
 
   return `
@@ -963,18 +1027,18 @@ function productCard(p) {
       <div class="price">${money(p.price)}</div>
       <div class="product-bottom">
         <div class="qty">
-          <button aria-label="Decrease ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',-1)">−</button>
+          <button aria-label="Decrease ${escapeHtml(p.name)}" onclick="changeQty(${jsArg(p.id)},-1)" ${q === 0 ? 'disabled' : ''}>−</button>
           <span>${q}</span>
-          <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',1)">+</button>
+          <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty(${jsArg(p.id)},1)" ${none || q >= p.stockQuantity || q >= 100 || (!q && Object.keys(basket).length >= 50) ? 'disabled' : ''}>+</button>
         </div>
-        <button class="primary" ${none ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : 'Add'}</button>
+        <button class="primary" ${none || q >= p.stockQuantity || q >= 100 || (!q && Object.keys(basket).length >= 50) ? 'disabled' : ''} onclick="addItem(${jsArg(p.id)})">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : q >= 100 ? 'Order limit reached' : q >= p.stockQuantity ? 'Max stock' : !q && Object.keys(basket).length >= 50 ? 'Product limit reached' : q ? 'Add more' : 'Add'}</button>
       </div>
     </article>
   `;
 }
 
 function renderBasket() {
-  if (!subtotal()) {
+  if (!Object.keys(basket).length) {
     app.innerHTML = `
       <div class="eyebrow">Your next delivery starts here</div>
       <h1 class="page-title">Basket</h1>
@@ -1003,23 +1067,31 @@ function renderBasket() {
         </div>
         ${Object.entries(basket).map(([id, q]) => {
           const p = products.find(x => x.id === id);
+          const problem = basketItemProblem(p, q);
+          if (!p) return `
+            <div class="line-item">
+              <div><strong class="item-name">Unavailable product</strong><span class="item-detail">${escapeHtml(problem)}</span></div>
+              <strong>${q} in basket</strong>
+              <button class="outline" onclick="basketQty(${jsArg(id)},-${q})">Remove</button>
+            </div>`;
           return `
             <div class="line-item">
               <div style="display:flex;align-items:center;gap:14px">
-                ${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,0.06)" />` : `<div style="width:48px;height:48px;border-radius:10px;background:#eef4ee;display:grid;place-items:center;font-size:22px">${p.emoji}</div>`}
+                ${p.image_url ? `<img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,0.06)" />` : `<div style="width:48px;height:48px;border-radius:10px;background:#eef4ee;display:grid;place-items:center;font-size:22px">${escapeHtml(p.emoji || '🛒')}</div>`}
                 <div>
                   <span class="item-name">${escapeHtml(p.name)}</span>
-                  <span class="item-detail">${escapeHtml(p.detail)}</span>
+                  <span class="item-detail">${escapeHtml(p.detail || '')}</span>
+                  ${problem ? `<span class="item-detail" style="color:var(--red)">${escapeHtml(problem)}</span>` : ''}
                 </div>
               </div>
               <div class="stepper">
-                <button onclick="basketQty('${id}',-1)">−</button>
+                <button onclick="basketQty(${jsArg(id)},-1)">−</button>
                 <strong>${q}</strong>
-                <button onclick="basketQty('${id}',1)">+</button>
+                <button onclick="basketQty(${jsArg(id)},1)" ${problem ? 'disabled' : ''}>+</button>
               </div>
               <div class="item-price">
                 ${money(p.price * q)}
-                <button class="outline" style="display:block;padding:5px 8px;margin:6px 0 0 auto;font-size:10px" onclick="basketQty('${id}',-${q})">Remove</button>
+                <button class="outline" style="display:block;padding:5px 8px;margin:6px 0 0 auto;font-size:10px" onclick="basketQty(${jsArg(id)},-${q})">Remove</button>
               </div>
             </div>
           `;
@@ -1027,7 +1099,7 @@ function renderBasket() {
         <div class="review-block">
           <div class="small-label">Delivery schedule</div>
           <div class="choice-row">
-            ${[['One-time', 'A single delivery'], ['Weekly', 'Next cycle 16 Nov 2026'], ['Monthly', 'First delivery 16 Nov']].map(([s, t]) => `
+            ${[['One-time', 'A single delivery'], ['Weekly', 'Weekly preference'], ['Bi-weekly', 'Every two weeks preference'], ['Monthly', 'Monthly preference']].map(([s, t]) => `
               <button class="choice ${schedule === s ? 'active' : ''}" onclick="setSchedule('${s}')">
                 <strong>${s}</strong>
                 <small>${t}</small>
@@ -1035,19 +1107,21 @@ function renderBasket() {
             `).join('')}
           </div>
         </div>
-        <div class="callout">Editable until Sun 15 Nov, 8:00 pm. After cutoff, contact support to request a change.</div>
+        <div class="callout">Each checkout creates one order. Automatic recurring orders and delivery cutoffs are not configured yet.</div>
       </section>
       <aside class="panel">
         <h2>Order total</h2>
         <p class="detail">Delivery to ${escapeHtml(currentUser?.delivery_area || 'Mirpur 10')}</p>
         ${totalsMarkup()}
-        <button class="primary full" onclick="showPage('review')">Review order</button>
+        <button class="primary full" onclick="showPage('review')" ${basketHasUnavailableItems() || basketHasTooManyProducts() ? 'disabled' : ''}>Review order</button>
+        ${basketHasUnavailableItems() ? '<p class="footnote" style="color:var(--red)">Remove or correct unavailable items before checkout.</p>' : ''}
+        ${basketHasTooManyProducts() ? '<p class="footnote" style="color:var(--red)">A checkout can contain up to 50 different products. Remove some items to continue.</p>' : ''}
         <p class="footnote">Pay on delivery. No card or wallet checkout in this prototype.</p>
       </aside>
     </div>
     <section class="panel" style="margin-top:20px">
-      <h2>Personalized weekly basket</h2>
-      <p class="detail">Suggestions are ranked from your order history and preferences; the budget is a hard cap.</p>
+      <h2>Budget-based basket suggestion</h2>
+      <p class="detail">Uses completed purchase history when available and only suggests products with verified stock. Without purchase history, products are listed by name. Your budget is a hard cap.</p>
       <label class="form-label" for="recommendation-budget">Budget (Tk)</label>
       <input id="recommendation-budget" class="form-input" type="number" min="1" max="10000000" value="${basketBudget}" />
       <button class="outline" style="margin-top:10px" onclick="requestBasketRecommendation()">Suggest a basket</button>
@@ -1075,6 +1149,14 @@ function totalsMarkup() {
 }
 
 function renderReview() {
+  if (basketHasTooManyProducts()) {
+    notify('A checkout can contain up to 50 different products. Remove some items to continue.');
+    return renderBasket();
+  }
+  if (basketHasUnavailableItems()) {
+    notify('Some basket items are unavailable or exceed verified stock. Please review your basket.');
+    return renderBasket();
+  }
   app.innerHTML = `
     <p class="crumb"><button class="outline" onclick="showPage('basket')">← Back to basket</button></p>
     <div class="eyebrow">One last check before we confirm</div>
@@ -1086,7 +1168,7 @@ function renderReview() {
         <ul class="review-list">
           ${Object.entries(basket).map(([id, q]) => {
             const p = products.find(x => x.id === id);
-            return `<li><span>${p.name}, ${p.detail}<br><span class="item-detail">× ${q}</span></span><strong>${money(p.price * q)}</strong></li>`;
+            return `<li><span>${escapeHtml(p.name)}, ${escapeHtml(p.detail)}<br><span class="item-detail">× ${escapeHtml(q)}</span></span><strong>${money(p.price * q)}</strong></li>`;
           }).join('')}
         </ul>
         <div class="review-block">
@@ -1096,8 +1178,8 @@ function renderReview() {
         </div>
         <div class="review-block">
           <div class="small-label">Schedule</div>
-          <strong>${schedule}</strong> <span class="detail">· next cycle ${currentUser?.next_delivery_date ? escapeHtml(currentUser.next_delivery_date) : 'Monday 23 Nov 2026'}</span>
-          <div class="item-detail">Changes close ${currentUser?.order_cutoff ? escapeHtml(currentUser.order_cutoff) : 'Sunday 15 Nov 2026, 8:00 pm'}.</div>
+          <strong>${schedule}</strong>
+          <div class="item-detail">This checkout creates one order. Automatic future orders and cutoff handling are not configured.</div>
         </div>
         <div class="review-block">
           <div class="small-label">Payment</div>
@@ -1123,6 +1205,17 @@ async function confirmOrder() {
     return;
   }
 
+  if (!Object.keys(basket).length) return notify('Your basket is empty.');
+  if (basketHasTooManyProducts()) {
+    notify('A checkout can contain up to 50 different products. Remove some items to continue.');
+    showPage('basket');
+    return;
+  }
+  if (basketHasUnavailableItems()) {
+    notify('Some basket items are unavailable or exceed verified stock. Please review your basket.');
+    showPage('basket');
+    return;
+  }
   const orderItems = Object.entries(basket).map(([id, q]) => {
     const p = products.find(x => x.id === id);
     return { id, name: p.name, detail: p.detail, quantity: q, price: p.price };
@@ -1149,6 +1242,9 @@ async function confirmOrder() {
     });
     const data = await readApiResponse(res);
 
+    // Keep the key for failed requests so a retry cannot create a duplicate.
+    // Start a fresh key after a confirmed order so the next checkout is new.
+    orderIdempotencyKey = null;
     basket = {};
     cyclePaused = false;
     await loadUserOrdersFromMySQL();
@@ -1176,7 +1272,9 @@ function renderOrders() {
   }
 
   const entries = Object.entries(lastOrder.items || {});
-  const steps = ['Received', 'Confirmed', 'Preparing', 'Dispatched', 'Delivered'];
+  const steps = lastOrder.status === 'Failed'
+    ? ['Received', 'Confirmed', 'Preparing', 'Dispatched', 'Failed']
+    : ['Received', 'Confirmed', 'Preparing', 'Dispatched', 'Delivered'];
   const statusIdx = steps.indexOf(lastOrder.status);
   const activeIdx = statusIdx >= 0 ? statusIdx : 0;
 
@@ -1185,12 +1283,12 @@ function renderOrders() {
     itemsHtml = lastOrder.rawItems.map(it => {
       const name = it.productName || it.product_name || it.name || it.productId || it.product_id;
       const detail = it.detail ? it.detail : '';
-      return `${escapeHtml(name)}${detail ? ', ' + escapeHtml(detail) : ''} × ${it.quantity}`;
+      return `${escapeHtml(name)}${detail ? ', ' + escapeHtml(detail) : ''} × ${escapeHtml(it.quantity)}`;
     }).join('<br>');
   } else if (entries.length) {
     itemsHtml = entries.map(([id, q]) => {
       const prod = products.find(p => p.id === id);
-      return prod ? `${escapeHtml(prod.name)}, ${escapeHtml(prod.detail)} × ${q}` : `Item #${id} × ${q}`;
+      return prod ? `${escapeHtml(prod.name)}, ${escapeHtml(prod.detail)} × ${escapeHtml(q)}` : `Item #${escapeHtml(id)} × ${escapeHtml(q)}`;
     }).join('<br>');
   } else {
     itemsHtml = 'Items for the next cycle will appear here.';
@@ -1213,29 +1311,26 @@ function renderOrders() {
           <strong>${escapeHtml(lastOrder.id)}</strong>
           <div class="order-meta">Placed ${escapeHtml(lastOrder.date)}</div>
         </div>
-        <span class="status">${escapeHtml(lastOrder.cycleStatus === 'Paused' ? 'Paused' : lastOrder.cycleStatus === 'Skipped' ? 'Skipped' : lastOrder.status)}</span>
+        <span class="status">${escapeHtml(lastOrder.status)}</span>
       </header>
-      <div class="timeline">
-        ${steps.map((s, i) => `
-          <div class="step ${i <= activeIdx ? 'done' : ''}">
-            <span class="dot"></span>${s}
-          </div>
-        `).join('')}
-      </div>
+      ${lastOrder.status === 'Cancelled'
+        ? '<div class="callout">This order was cancelled. It will not be delivered.</div>'
+        : `<div class="timeline">
+            ${steps.map((s, i) => `
+              <div class="step ${i <= activeIdx ? 'done' : ''}">
+                <span class="dot"></span>${s}
+              </div>
+            `).join('')}
+          </div>`}
       <div class="small-label">In this delivery</div>
       <div class="detail">
         ${itemsHtml}
       </div>
+      ${lastOrder.status === 'Failed' ? `<div class="callout" style="margin-top:14px">Delivery failed: ${escapeHtml(lastOrder.outcomeNote || 'Please contact the store for details.')}</div>` : ''}
       <div class="order-meta" style="margin-top:14px">
         ${escapeHtml(lastOrder.schedule)} · <span id="orders-user-address">${currentUser ? escapeHtml(currentUser.delivery_address) : 'Delivery address'}</span> · ${money(lastOrder.total)} · pay on delivery
       </div>
-      <div style="display:flex;gap:9px;margin-top:16px;flex-wrap:wrap">
-        <button class="outline" onclick="updateOrderCycle('${lastOrder.cycleStatus === 'Paused' ? 'Active' : 'Paused'}')">
-          ${lastOrder.cycleStatus === 'Paused' ? 'Resume ' + lastOrder.schedule.toLowerCase() : 'Pause ' + lastOrder.schedule.toLowerCase()}
-        </button>
-        <button class="outline" onclick="updateOrderCycle('Skipped')">Skip this cycle</button>
-      </div>
-      <div class="callout">Pause and skip flags are saved on this order. Automatic recurring order generation and cutoff enforcement are not configured.</div>
+      <div class="callout">This checkout creates one order. The selected schedule is a delivery preference; automatic recurring orders and cutoff enforcement are not active.</div>
     </section>
     <div class="section-bar">
       <div>
@@ -1249,7 +1344,7 @@ function renderOrders() {
           <strong>${escapeHtml(ord.id)}</strong>
           <p class="detail">${escapeHtml(ord.date)}</p>
           <span class="tag ${ord.c || (ord.status === 'Delivered' ? 'good' : (ord.status === 'Failed' || ord.status === 'Cancelled') ? 'warn' : '')}">${escapeHtml(ord.status)}</span>
-          ${ord.status === 'Failed' ? '<p class="item-detail">Not at the address. Order was not left.</p>' : ''}
+          ${ord.status === 'Failed' ? `<p class="item-detail">Delivery failed: ${escapeHtml(ord.outcomeNote || 'Contact the store for details.')}</p>` : ''}
           ${ord.total ? `<p class="item-detail">${money(ord.total)}</p>` : ''}
         </div>
       `).join('')}
@@ -1356,7 +1451,7 @@ function renderSignupView() {
         <div class="panel-head">
           <div>
             <h2>Create New Account</h2>
-            <span class="detail">Saves to table <code>users</code> via <code>POST /api/profile</code></span>
+            <span class="detail">Creates a Firebase Authentication account and a Firestore <code>users</code> profile</span>
           </div>
         </div>
 
@@ -1397,7 +1492,7 @@ function renderSignupView() {
           <div id="subscriber-specific-fields">
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label" for="signup-plan">Subscription Box Type *</label>
+                <label class="form-label" for="signup-plan">Pantry Box Preference *</label>
                 <select id="signup-plan" class="form-input">
                   <option value="Family Essentials Pantry Box">Family Essentials Pantry Box</option>
                   <option value="Student Quick-Prep Box">Student Quick-Prep Box</option>
@@ -1522,7 +1617,7 @@ function renderSubscriberProfileView() {
 
           <div class="review-block" style="border-bottom:0">
             <div class="small-label">Order Cutoff Time</div>
-            <strong id="profile-cutoff">${escapeHtml(currentUser.order_cutoff || 'Sun 15 Nov, 8:00 pm')}</strong>
+            <strong id="profile-cutoff">${escapeHtml(currentUser.order_cutoff || 'Not configured')}</strong>
           </div>
         </section>
 
@@ -1557,7 +1652,7 @@ function renderSubscriberProfileView() {
               </div>
 
               <div class="form-group">
-                <label class="form-label" for="edit-plan">Subscription Plan / Box Type *</label>
+                <label class="form-label" for="edit-plan">Pantry Box Preference *</label>
                 <select id="edit-plan" class="form-input">
                   <option value="Family Essentials Pantry Box" ${currentUser.subscription_plan === 'Family Essentials Pantry Box' ? 'selected' : ''}>Family Essentials Pantry Box</option>
                   <option value="Student Quick-Prep Box" ${currentUser.subscription_plan === 'Student Quick-Prep Box' ? 'selected' : ''}>Student Quick-Prep Box</option>
@@ -1594,17 +1689,11 @@ function renderSubscriberProfileView() {
               <input type="text" id="edit-address" class="form-input" value="${escapeHtml(currentUser.delivery_address)}" required />
             </div>
 
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label" for="edit-next-delivery">Next Scheduled Delivery Date</label>
-                <input type="text" id="edit-next-delivery" class="form-input" value="${escapeHtml(currentUser.next_delivery_date)}" />
-              </div>
-
-              <div class="form-group">
-                <label class="form-label" for="edit-password">New Password (optional)</label>
-                <input type="password" id="edit-password" class="form-input" placeholder="Leave blank to keep current" />
-              </div>
+            <div class="form-group">
+              <label class="form-label" for="edit-password">New Password (optional)</label>
+              <input type="password" id="edit-password" class="form-input" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Leave blank to keep current" />
             </div>
+            <p class="footnote">Delivery dates and cutoff times are managed by the store and are not available yet.</p>
 
             <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
               <button type="submit" id="save-profile-btn" class="primary">Save Changes to Database</button>
@@ -1643,9 +1732,9 @@ function renderSubscriberProfileView() {
 
 function renderOperationsProfileView() {
   app.innerHTML = `
-    <div class="eyebrow">Operations & Procurement Workspace</div>
-    <h1 class="page-title">Manager Profile & Hub Controls</h1>
-    <p class="subhead">Staff profile and logistics configuration loaded from Firestore.</p>
+    <div class="eyebrow">Operations account</div>
+    <h1 class="page-title">Manager Profile</h1>
+    <p class="subhead">View your staff account details and sign out.</p>
 
     <div class="layout" style="margin-top:22px">
       <div style="display:flex;flex-direction:column;gap:24px">
@@ -1814,7 +1903,7 @@ function renderCourierProfileView() {
 
           <div class="review-block">
             <div class="small-label">Delivery areas</div>
-            <strong>Shown from active delivery stops; individual courier assignments are not configured.</strong>
+            <strong>Only delivery stops assigned to your courier account appear in this workspace.</strong>
           </div>
 
           <div class="review-block">
@@ -1951,19 +2040,43 @@ async function loadDeliveriesFromMySQL() {
     const res = await apiFetch(`${API_BASE_URL}/api/deliveries`);
     const data = await readApiResponse(res);
     liveDeliveries = Array.isArray(data.data) ? data.data : [];
-    if (currentUser?.role === 'operations') {
-      const staffResponse = await apiFetch(`${API_BASE_URL}/api/staff/delivery`);
-      const staffData = await readApiResponse(staffResponse);
-      deliveryStaff = Array.isArray(staffData.data) ? staffData.data : [];
-    } else {
-      deliveryStaff = [];
-    }
   } catch (err) {
     liveDeliveries = [];
     if (currentUser && ['operations', 'delivery'].includes(currentUser.role)) {
       console.error('Deliveries could not be loaded:', err.message);
       notify(`Deliveries could not be loaded: ${err.message}`);
     }
+    return;
+  }
+
+  if (currentUser?.role === 'operations') {
+    try {
+      const staffResponse = await apiFetch(`${API_BASE_URL}/api/staff/delivery`);
+      const staffData = await readApiResponse(staffResponse);
+      deliveryStaff = Array.isArray(staffData.data) ? staffData.data : [];
+    } catch (err) {
+      deliveryStaff = [];
+      console.error('Courier assignment options could not be loaded:', err.message);
+      notify(`Deliveries loaded, but courier choices could not be loaded: ${err.message}`);
+    }
+  } else {
+    deliveryStaff = [];
+  }
+}
+
+async function retryFailedDelivery(id) {
+  if (!confirm('Requeue this failed order for another delivery attempt? Stock will not be deducted again.')) return;
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/deliveries/${encodeURIComponent(id)}/retry`, {
+      method: 'POST'
+    });
+    await readApiResponse(response);
+    notify('Delivery requeued. Assign a courier before dispatching it again.');
+    await Promise.all([loadDeliveriesFromMySQL(), loadOrdersForOperations()]);
+    renderDeliveries();
+    renderProcurement();
+  } catch (err) {
+    notify(`Could not retry delivery: ${err.message}`);
   }
 }
 
@@ -1989,7 +2102,7 @@ async function assignDeliveryStop(id) {
 async function loadUserOrdersFromMySQL() {
   if (!currentUser || !currentUser.id) return;
   try {
-    const res = await apiFetch(`${API_BASE_URL}/api/orders/user/${currentUser.id}`);
+    const res = await apiFetch(`${API_BASE_URL}/api/orders/user/${encodeURIComponent(currentUser.id)}`);
     const data = await readApiResponse(res);
     if (data.success && Array.isArray(data.data) && data.data.length > 0) {
       const orders = data.data;
@@ -2010,6 +2123,7 @@ async function loadUserOrdersFromMySQL() {
       lastOrder = {
         id: latest.id,
         status: latest.status || 'Received',
+        outcomeNote: latest.outcomeNote || '',
         cycleStatus: latest.cycleStatus || 'Active',
         date: formattedDate,
         items: itemsMap,
@@ -2022,6 +2136,7 @@ async function loadUserOrdersFromMySQL() {
         id: ord.id,
         date: new Date(ord.createdAt || ord.created_at || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + (ord.schedule ? ord.schedule.toLowerCase() : 'weekly'),
         status: ord.status,
+        outcomeNote: ord.outcomeNote || '',
         total: ord.totalAmount ?? ord.total_amount,
         c: ord.status === 'Delivered' ? 'good' : (ord.status === 'Failed' || ord.status === 'Cancelled') ? 'warn' : ''
       }));
@@ -2135,8 +2250,11 @@ async function loadDeliveryGroups() {
 }
 
 async function updateOrderStatus(orderId, newStatus) {
+  const existingOrder = allCustomerOrders.find(order => order.id === orderId);
+  if (newStatus === 'Cancelled' && existingOrder?.status === 'Failed'
+      && !confirm('Close this failed order only after the returned goods have been physically checked. The system will restore the ordered quantities to stock. Continue?')) return;
   try {
-    const res = await apiFetch(`${API_BASE_URL}/api/orders/${orderId}/status`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/status`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: newStatus })
@@ -2153,7 +2271,7 @@ async function updateOrderStatus(orderId, newStatus) {
 async function updateOrderCycle(status) {
   if (!lastOrder) return;
   try {
-    const response = await apiFetch(`${API_BASE_URL}/api/orders/${lastOrder.id}/cycle`, {
+    const response = await apiFetch(`${API_BASE_URL}/api/orders/${encodeURIComponent(lastOrder.id)}/cycle`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status })
@@ -2169,19 +2287,34 @@ async function updateOrderCycle(status) {
 }
 
 async function saveStockReceipt() {
+  const payload = {
+    productId: document.getElementById('receipt-product')?.value || '',
+    supplier_name: document.getElementById('receipt-supplier')?.value.trim() || '',
+    received_units: Number(document.getElementById('receipt-received')?.value),
+    accepted_units: Number(document.getElementById('receipt-accepted')?.value),
+    rejected_units: Number(document.getElementById('receipt-rejected')?.value),
+    unit_cost: Number(document.getElementById('receipt-unit-cost')?.value),
+    rejection_reason: document.getElementById('receipt-reason')?.value.trim() || ''
+  };
+  if (!payload.productId || !payload.supplier_name || payload.supplier_name.length > 120
+      || !Number.isSafeInteger(payload.received_units) || payload.received_units <= 0
+      || !Number.isSafeInteger(payload.accepted_units) || payload.accepted_units < 0
+      || !Number.isSafeInteger(payload.rejected_units) || payload.rejected_units < 0
+      || payload.accepted_units + payload.rejected_units !== payload.received_units
+      || !Number.isFinite(payload.unit_cost) || payload.unit_cost < 0 || payload.unit_cost > 10000000
+      || payload.rejection_reason.length > 255) {
+    return notify('Check supplier, whole-unit counts, unit cost, and rejection reason. Accepted plus rejected units must equal received units.');
+  }
+  const button = document.getElementById('receipt-submit');
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Saving receipt...';
+  }
   try {
     const res = await apiFetch(`${API_BASE_URL}/api/procurement/receipt`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        productId: document.getElementById('receipt-product')?.value || '',
-        supplier_name: document.getElementById('receipt-supplier')?.value.trim() || '',
-        received_units: Number(document.getElementById('receipt-received')?.value),
-        accepted_units: Number(document.getElementById('receipt-accepted')?.value),
-        rejected_units: Number(document.getElementById('receipt-rejected')?.value),
-        unit_cost: Number(document.getElementById('receipt-unit-cost')?.value),
-        rejection_reason: document.getElementById('receipt-reason')?.value.trim() || ''
-      })
+      body: JSON.stringify(payload)
     });
     const data = await readApiResponse(res);
     notify(`Stock receipt ${data.receiptId} saved.`);
@@ -2189,6 +2322,11 @@ async function saveStockReceipt() {
     renderProcurement();
   } catch (err) {
     notify(`Stock receipt failed: ${err.message}`);
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Save stock receipt';
+    }
   }
 }
 
@@ -2201,6 +2339,11 @@ async function createProduct(event) {
     price: Number(document.getElementById('new-product-price')?.value),
     stockQuantity: Number(document.getElementById('new-product-stock')?.value)
   };
+  if (!payload.name || !payload.category || !payload.detail
+      || !Number.isFinite(payload.price) || payload.price <= 0 || payload.price > 10000000
+      || !Number.isSafeInteger(payload.stockQuantity) || payload.stockQuantity < 0) {
+    return notify('Enter valid product details, a positive price, and a whole-number opening stock count.');
+  }
   try {
     const response = await apiFetch(`${API_BASE_URL}/api/products`, {
       method: 'POST',
@@ -2216,25 +2359,96 @@ async function createProduct(event) {
   }
 }
 
-async function editProduct(id) {
+function editProduct(id) {
   const product = products.find(item => item.id === id);
   if (!product) return;
-  const name = window.prompt('Product name', product.name);
-  if (name === null) return;
-  const category = window.prompt('Category', product.category);
-  if (category === null) return;
-  const detail = window.prompt('Pack / product detail', product.detail);
-  if (detail === null) return;
-  const priceValue = window.prompt('Unit price (Tk)', String(product.price));
-  if (priceValue === null) return;
-  const price = Number(priceValue);
-  const stockValue = window.prompt('Numeric stock units (blank leaves current value unchanged)', product.stockQuantity ?? '');
-  if (stockValue === null) return;
-  const update = { name: name.trim(), category: category.trim(), detail: detail.trim(), price };
-  if (stockValue.trim()) update.stockQuantity = Number(stockValue);
-  if (!update.name || !update.category || !Number.isFinite(price) || price <= 0
-      || (update.stockQuantity !== undefined && (!Number.isInteger(update.stockQuantity) || update.stockQuantity < 0))) {
-    return notify('Enter non-empty product fields, a positive price, and a non-negative integer stock quantity.');
+  const currentStockLabel = product.stock || (Number.isSafeInteger(product.stockQuantity)
+    ? (product.stockQuantity === 0 ? 'Unavailable' : 'In stock')
+    : 'Unverified');
+  closeProductEdit();
+  app.insertAdjacentHTML('beforeend', `
+    <div id="product-edit-modal" role="dialog" aria-modal="true" aria-labelledby="product-edit-title"
+      style="position:fixed;inset:0;z-index:50;background:rgba(15,30,20,.58);display:grid;place-items:center;padding:16px;overflow:auto">
+      <section class="panel" style="width:min(560px,100%);max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.22)">
+        <div class="panel-head">
+          <div>
+            <h2 id="product-edit-title">Edit product</h2>
+            <span class="detail">Update catalogue details and, if verified, the physical stock count.</span>
+          </div>
+          <button type="button" class="outline" aria-label="Close product editor" onclick="closeProductEdit()">✕</button>
+        </div>
+        <form id="product-edit-form" onsubmit="saveProductEdit(event, ${jsArg(id)})">
+          <div class="form-group">
+            <label class="form-label" for="product-edit-name">Product name *</label>
+            <input id="product-edit-name" class="form-input" maxlength="100" value="${escapeHtml(product.name)}" required />
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="product-edit-category">Category *</label>
+              <input id="product-edit-category" class="form-input" maxlength="60" value="${escapeHtml(product.category)}" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="product-edit-price">Unit price (Tk) *</label>
+              <input id="product-edit-price" class="form-input" type="number" min="0.01" max="10000000" step="0.01" value="${escapeHtml(product.price)}" required />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="product-edit-detail">Pack / product detail</label>
+            <input id="product-edit-detail" class="form-input" maxlength="160" value="${escapeHtml(product.detail || '')}" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="product-edit-stock">Verified stock quantity (units)</label>
+            <input id="product-edit-stock" class="form-input" type="number" min="0" max="9007199254740991" step="1" value="${product.stockQuantity === undefined ? '' : escapeHtml(product.stockQuantity)}" placeholder="Leave blank to keep current count" />
+            <p class="footnote">Only enter a number after checking the physical stock. Leave blank to keep the existing count, including an unverified count.</p>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="product-edit-status">Availability label</label>
+            <select id="product-edit-status" class="form-input">
+              <option value="">Keep current label: ${escapeHtml(currentStockLabel)}</option>
+              <option value="In stock">In stock</option>
+              <option value="Low stock">Low stock</option>
+              <option value="Unavailable">Unavailable</option>
+            </select>
+            <p class="footnote">Zero quantity is always marked Unavailable. Use Low stock when the physical count is close to the store's reorder point.</p>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:18px">
+            <button type="button" class="outline" onclick="closeProductEdit()">Cancel</button>
+            <button type="submit" class="primary">Save product</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  `);
+  document.getElementById('product-edit-name')?.focus();
+}
+
+function closeProductEdit() {
+  document.getElementById('product-edit-modal')?.remove();
+}
+
+async function saveProductEdit(event, id) {
+  event.preventDefault();
+  const name = document.getElementById('product-edit-name')?.value.trim() || '';
+  const category = document.getElementById('product-edit-category')?.value.trim() || '';
+  const detail = document.getElementById('product-edit-detail')?.value.trim() || '';
+  const price = Number(document.getElementById('product-edit-price')?.value);
+  const stockValue = document.getElementById('product-edit-stock')?.value.trim() || '';
+  const stockStatus = document.getElementById('product-edit-status')?.value || '';
+  const update = { name, category, detail, price };
+  if (stockValue !== '') update.stockQuantity = Number(stockValue);
+  if (stockStatus) update.stock = stockStatus;
+  const existingProduct = products.find(item => item.id === id);
+  const finalStockQuantity = update.stockQuantity ?? existingProduct?.stockQuantity;
+  if (stockStatus && stockStatus !== 'Unavailable' && !Number.isSafeInteger(finalStockQuantity)) {
+    return notify('Record a verified whole-number stock count before marking this product In stock or Low stock.');
+  }
+  if (finalStockQuantity === 0 && stockStatus && stockStatus !== 'Unavailable') {
+    return notify('A product with zero stock must be marked Unavailable.');
+  }
+  if (!name || name.length > 100 || !category || category.length > 60 || detail.length > 160
+      || !Number.isFinite(price) || price <= 0 || price > 10000000
+      || (update.stockQuantity !== undefined && (!Number.isSafeInteger(update.stockQuantity) || update.stockQuantity < 0))) {
+    return notify('Check the product fields, price, and stock quantity.');
   }
   try {
     const response = await apiFetch(`${API_BASE_URL}/api/products/${encodeURIComponent(id)}`, {
@@ -2243,11 +2457,33 @@ async function editProduct(id) {
       body: JSON.stringify(update)
     });
     await readApiResponse(response);
+    closeProductEdit();
     await loadProductsFromMySQL();
     notify('Product updated.');
     renderProcurement();
   } catch (err) {
     notify(`Product update failed: ${err.message}`);
+  }
+}
+
+async function reactivateProduct(id) {
+  const product = products.find(item => item.id === id);
+  if (!product || !Number.isSafeInteger(product.stockQuantity) || product.stockQuantity <= 0) {
+    return notify('Record a positive verified stock count before reactivating this product.');
+  }
+  if (!confirm('Make this product available to customers again?')) return;
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/products/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: true, stock: product.stock === 'Low stock' ? 'Low stock' : 'In stock' })
+    });
+    await readApiResponse(response);
+    await loadProductsFromMySQL();
+    notify('Product reactivated.');
+    renderProcurement();
+  } catch (err) {
+    notify(`Product could not be reactivated: ${err.message}`);
   }
 }
 
@@ -2264,13 +2500,42 @@ async function deleteProduct(id) {
   }
 }
 
-async function updateDeliveryStop(id, newStatus) {
-  const outcomeNote = newStatus === 'Failed'
-    ? window.prompt('Enter the reason this delivery failed (required):')
-    : '';
-  if (outcomeNote === null) return;
+function showDeliveryFailureDialog(id) {
+  closeDeliveryFailureDialog();
+  app.insertAdjacentHTML('beforeend', `
+    <div id="delivery-failure-modal" role="dialog" aria-modal="true" aria-labelledby="delivery-failure-title"
+      style="position:fixed;inset:0;z-index:60;background:rgba(15,30,20,.58);display:grid;place-items:center;padding:16px;overflow:auto">
+      <section class="panel" style="width:min(480px,100%);box-shadow:0 20px 60px rgba(0,0,0,.22)">
+        <div class="panel-head">
+          <div><h2 id="delivery-failure-title">Report failed delivery</h2><span class="detail">Add a short reason so Operations can follow up.</span></div>
+          <button type="button" class="outline" aria-label="Close" onclick="closeDeliveryFailureDialog()">✕</button>
+        </div>
+        <label class="form-label" for="delivery-failure-reason">Reason *</label>
+        <textarea id="delivery-failure-reason" class="form-input" rows="4" maxlength="255" placeholder="For example: customer unavailable at the address"></textarea>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;flex-wrap:wrap">
+          <button type="button" class="outline" onclick="closeDeliveryFailureDialog()">Cancel</button>
+          <button type="button" class="primary" onclick="submitDeliveryFailure(${jsArg(id)})">Submit failure report</button>
+        </div>
+      </section>
+    </div>
+  `);
+  document.getElementById('delivery-failure-reason')?.focus();
+}
+
+function closeDeliveryFailureDialog() {
+  document.getElementById('delivery-failure-modal')?.remove();
+}
+
+async function submitDeliveryFailure(id) {
+  const reason = document.getElementById('delivery-failure-reason')?.value.trim() || '';
+  if (!reason) return notify('Enter a failure reason before updating the stop.');
+  closeDeliveryFailureDialog();
+  await updateDeliveryStop(id, 'Failed', reason);
+}
+
+async function updateDeliveryStop(id, newStatus, outcomeNote = '') {
   if (newStatus === 'Failed' && !outcomeNote.trim()) {
-    return notify('Enter a failure reason before updating the stop.');
+    return showDeliveryFailureDialog(id);
   }
   const stopObj = liveDeliveries.find(d => d.id === id);
   const previousStatus = stopObj?.status;
@@ -2278,7 +2543,7 @@ async function updateDeliveryStop(id, newStatus) {
   renderDeliveries();
 
   try {
-    const res = await apiFetch(`${API_BASE_URL}/api/deliveries/${id}`, {
+    const res = await apiFetch(`${API_BASE_URL}/api/deliveries/${encodeURIComponent(id)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2303,9 +2568,9 @@ function renderProcurement() {
   const suggestedPurchases = procurementNeeds.filter(item => Number(item.recommendedUnits) > 0);
 
   app.innerHTML = `
-    <div class="eyebrow">Operator workspace · order-cycle planning</div>
-    <h1 class="page-title">Procurement Hub</h1>
-    <p class="subhead">Operational data and purchase recommendations from Firestore-backed services.</p>
+    <div class="eyebrow">Operations workspace · orders, inventory and procurement</div>
+    <h1 class="page-title">Operations Dashboard</h1>
+    <p class="subhead">Manage customer orders, product stock, procurement and delivery handoffs.</p>
     
     <div class="dashboard-grid">
       ${[['Orders', String(orderList.length), 'loaded from Firestore'], ['Suggested SKUs', String(suggestedPurchases.length), 'with known stock and forecast'], ['Unknown stock', String(procurementNeeds.filter(item => item.status === 'stock_quantity_unavailable').length), 'numeric stock not recorded'], ['Deliveries', String(liveDeliveries.length), 'current records']].map(x => `
@@ -2316,8 +2581,8 @@ function renderProcurement() {
     <!-- INCOMING CUSTOMER ORDERS PIPELINE (OPERATIONS MANAGER ORDER MANAGEMENT) -->
     <div class="section-bar">
       <div>
-        <h2>Customer Subscription Orders</h2>
-        <span class="detail">Manage order validation, packing, and courier dispatch.</span>
+        <h2>Customer Orders</h2>
+        <span class="detail">Review incoming orders, packing, and courier dispatch.</span>
       </div>
       <button class="outline" onclick="loadOrdersForOperations().then(() => renderProcurement())">⟳ Refresh Orders</button>
     </div>
@@ -2328,7 +2593,7 @@ function renderProcurement() {
           <tr>
             <th>Order ID</th>
             <th>Customer & Area</th>
-            <th>Rhythm</th>
+            <th>Schedule preference</th>
             <th>Total Amount</th>
             <th>Items Summary</th>
             <th>Status</th>
@@ -2343,15 +2608,21 @@ function renderProcurement() {
 
             let actionHtml = '';
             if (o.status === 'Received') {
-              actionHtml = `<button class="primary" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus('${o.id}','Confirmed')">Approve Order</button>`;
+              actionHtml = `<button class="primary" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus(${jsArg(o.id)},'Confirmed')">Approve Order</button>`;
             } else if (o.status === 'Confirmed') {
-              actionHtml = `<button class="outline" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus('${o.id}','Preparing')">Pack in Warehouse</button>`;
+              actionHtml = `<button class="outline" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus(${jsArg(o.id)},'Preparing')">Pack in Warehouse</button>`;
             } else if (o.status === 'Preparing') {
-              actionHtml = `<button class="primary" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus('${o.id}','Dispatched')">Dispatch to Courier</button>`;
+              actionHtml = `<button class="primary" style="font-size:11px;padding:4px 8px" onclick="updateOrderStatus(${jsArg(o.id)},'Dispatched')">Dispatch to Courier</button>`;
             } else if (o.status === 'Dispatched') {
               actionHtml = `<span class="tag ok" style="font-size:10px">Dispatched to Fleet</span>`;
             } else if (o.status === 'Delivered') {
               actionHtml = `<span class="tag ok" style="font-size:10px">Delivered</span>`;
+            } else if (o.status === 'Failed') {
+              actionHtml = `
+                <div style="display:grid;gap:5px;min-width:190px">
+                  <span class="detail">Retry delivery, or close only after returned goods are checked.</span>
+                  <button class="outline" style="font-size:10px;padding:4px 8px" onclick="updateOrderStatus(${jsArg(o.id)},'Cancelled')">Close after stock return</button>
+                </div>`;
             } else {
               actionHtml = `<span class="tag" style="font-size:10px">${escapeHtml(o.status)}</span>`;
             }
@@ -2384,7 +2655,7 @@ function renderProcurement() {
         </div>
         <div class="form-row">
           <div class="form-group"><label class="form-label" for="new-product-detail">Pack / product detail</label><input id="new-product-detail" class="form-input" maxlength="160" required /></div>
-          <div class="form-group"><label class="form-label" for="new-product-price">Price (Tk)</label><input id="new-product-price" class="form-input" type="number" min="0.01" step="0.01" required /></div>
+          <div class="form-group"><label class="form-label" for="new-product-price">Price (Tk)</label><input id="new-product-price" class="form-input" type="number" min="0.01" max="10000000" step="0.01" required /></div>
         </div>
         <div class="form-group"><label class="form-label" for="new-product-stock">Opening stock (units)</label><input id="new-product-stock" class="form-input" type="number" min="0" step="1" required /></div>
         <button class="primary" type="submit">Create product</button>
@@ -2407,7 +2678,7 @@ function renderProcurement() {
               <td>${item.forecastUnits === null ? 'Insufficient history' : item.forecastUnits}</td>
               <td>${item.stockUnits === null ? 'Unknown' : item.stockUnits}</td>
               <td>${item.recommendedUnits === null ? 'Not calculated' : item.recommendedUnits}</td>
-              <td><span class="tag ${item.recommendedUnits > 0 ? 'warn' : 'ok'}">${escapeHtml(item.status.replaceAll('_', ' '))}</span></td>
+              <td><span class="tag ${item.recommendedUnits === null ? 'warn' : item.recommendedUnits > 0 ? 'warn' : 'ok'}">${escapeHtml(item.status.replaceAll('_', ' '))}</span></td>
             </tr>`;
           }).join('') || '<tr><td colspan="5">No forecast data is available.</td></tr>'}
         </tbody>
@@ -2416,21 +2687,26 @@ function renderProcurement() {
     <section class="panel" style="margin-top:20px">
       <h2>Product catalogue management</h2>
       <form class="form-row" onsubmit="createProduct(event)">
-        <input id="new-product-name" class="form-input" placeholder="Product name" required />
-        <input id="new-product-category" class="form-input" placeholder="Category" required />
-        <input id="new-product-detail" class="form-input" placeholder="Pack / detail" required />
-        <input id="new-product-price" class="form-input" type="number" min="0.01" step="0.01" placeholder="Price (Tk)" required />
+        <input id="new-product-name" class="form-input" placeholder="Product name" maxlength="100" autocomplete="off" required />
+        <input id="new-product-category" class="form-input" placeholder="Category" maxlength="60" autocomplete="off" required />
+        <input id="new-product-detail" class="form-input" placeholder="Pack / detail" maxlength="160" autocomplete="off" required />
+        <input id="new-product-price" class="form-input" type="number" min="0.01" max="10000000" step="0.01" placeholder="Selling price (Tk)" required />
+        <input id="new-product-stock" class="form-input" type="number" min="0" max="9007199254740991" step="1" placeholder="Opening stock (units)" aria-label="Opening stock quantity in units" required />
         <button class="primary" type="submit">Add product</button>
       </form>
+      <p class="footnote">Enter the physical opening stock count. Products with unknown stock cannot be ordered.</p>
       <div class="table-wrap" style="margin-top:12px">
         <table>
-          <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>${products.map(product => `<tr>
             <td>${escapeHtml(product.name)}</td><td>${escapeHtml(product.category)}</td>
-            <td>${money(product.price)}</td><td>${escapeHtml(product.stock || 'Unknown')}</td>
-            <td><button class="outline" onclick="editProduct('${escapeHtml(product.id)}')">Edit</button>
-              <button class="outline" onclick="deleteProduct('${escapeHtml(product.id)}')">Mark unavailable</button></td>
-          </tr>`).join('') || '<tr><td colspan="5">No product records.</td></tr>'}</tbody>
+            <td>${money(product.price)}</td><td>${Number.isSafeInteger(product.stockQuantity) ? product.stockQuantity : 'Unverified'} <small class="detail">${escapeHtml(product.stock || (Number.isSafeInteger(product.stockQuantity) ? (product.stockQuantity === 0 ? 'Unavailable' : 'In stock') : 'Unknown'))}</small></td>
+            <td><span class="tag ${product.active === false ? 'warn' : 'ok'}">${product.active === false ? 'Inactive' : 'Active'}</span></td>
+            <td><button class="outline" onclick="editProduct(${jsArg(product.id)})">Edit</button>
+              ${product.active === false
+                ? `<button class="outline" ${Number.isSafeInteger(product.stockQuantity) && product.stockQuantity > 0 ? '' : 'disabled'} onclick="reactivateProduct(${jsArg(product.id)})">Reactivate</button>`
+                : `<button class="outline" onclick="deleteProduct(${jsArg(product.id)})">Mark unavailable</button>`}</td>
+          </tr>`).join('') || '<tr><td colspan="6">No product records.</td></tr>'}</tbody>
         </table>
       </div>
     </section>
@@ -2443,21 +2719,31 @@ function renderProcurement() {
           <select id="receipt-product" class="form-input">${products.map(product => `<option value="${escapeHtml(product.id)}">${escapeHtml(product.name)}</option>`).join('')}</select>
         </div>
         <div class="form-row">
-          <div class="form-group"><label class="form-label" for="receipt-supplier">Supplier</label><input id="receipt-supplier" class="form-input" required /></div>
-          <div class="form-group"><label class="form-label" for="receipt-unit-cost">Unit cost (Tk)</label><input id="receipt-unit-cost" class="form-input" type="number" min="0" step="0.01" required /></div>
+          <div class="form-group"><label class="form-label" for="receipt-supplier">Supplier</label><input id="receipt-supplier" class="form-input" maxlength="120" required /></div>
+          <div class="form-group"><label class="form-label" for="receipt-unit-cost">Unit cost (Tk)</label><input id="receipt-unit-cost" class="form-input" type="number" min="0" max="10000000" step="0.01" required /></div>
         </div>
         <div class="form-row">
           <div class="form-group"><label class="form-label" for="receipt-received">Received units</label><input id="receipt-received" class="form-input" type="number" min="1" required /></div>
           <div class="form-group"><label class="form-label" for="receipt-accepted">Accepted units</label><input id="receipt-accepted" class="form-input" type="number" min="0" required /></div>
           <div class="form-group"><label class="form-label" for="receipt-rejected">Rejected units</label><input id="receipt-rejected" class="form-input" type="number" min="0" required /></div>
         </div>
-        <div class="form-group"><label class="form-label" for="receipt-reason">Rejection reason</label><input id="receipt-reason" class="form-input" /></div>
-        <button class="primary" onclick="saveStockReceipt()">Save stock receipt</button>
+        <div class="form-group"><label class="form-label" for="receipt-reason">Rejection reason</label><input id="receipt-reason" class="form-input" maxlength="255" /></div>
+        <button id="receipt-submit" class="primary" onclick="saveStockReceipt()">Save stock receipt</button>
       </section>
       <section class="panel">
         <h2>Inventory risk check</h2>
-        <p class="detail">${inventorySummary?.spoilageDataAvailable ? `${inventorySummary.spoilageRisks.length} recorded expiry risks.` : 'No lot expiry data exists; spoilage cannot be estimated.'}</p>
-        <div class="review-block">${inventorySummary?.lowStock.length || 0} low-stock products identified from recorded stock fields.</div>
+        <p class="detail">${inventorySummary?.spoilageDataAvailable
+          ? `${inventorySummary.spoilageRisks.length} recorded expiry risks.${inventorySummary.lotsMissingExpiry ? ` ${inventorySummary.lotsMissingExpiry} of ${inventorySummary.stockLotCount} lots have no expiry date; this estimate is incomplete.` : ''}`
+          : inventorySummary?.lotsMissingExpiry
+            ? `${inventorySummary.lotsMissingExpiry} stock lots have no expiry date; spoilage cannot be estimated.`
+            : 'No lot expiry data exists; spoilage cannot be estimated.'}</p>
+        <div class="review-block"><strong>${inventorySummary?.lowStock.length || 0}</strong> low-stock or out-of-stock products.</div>
+        ${(inventorySummary?.lowStock || []).map(item => `
+          <div class="review-block">
+            <strong>${escapeHtml(item.productName || item.productId)}</strong>
+            <span class="detail"> · ${escapeHtml(item.status || 'Low stock')} · ${item.stock === null ? 'quantity unverified' : `${item.stock} units recorded`}</span>
+          </div>
+        `).join('')}
         ${(inventorySummary?.spoilageRisks || []).map(item => `<div class="review-block"><strong>${escapeHtml(item.productId)}</strong> · ${item.daysUntilExpiry} days to expiry · ${item.risk} risk</div>`).join('')}
         ${(stockReceipts.slice(0, 5)).map(receipt => `<div class="review-block">${escapeHtml(receipt.productName || '')} · ${escapeHtml(receipt.supplierName || '')} · accepted ${receipt.acceptedUnits || 0}</div>`).join('')}
       </section>
@@ -2478,21 +2764,34 @@ function renderProcurement() {
 
 function renderDeliveries() {
   const stops = liveDeliveries;
-
-  const routeA = stops.filter(s => (s.clusterRoute || s.cluster_route) === 'Route A');
-  const routeB = stops.filter(s => (s.clusterRoute || s.cluster_route) === 'Route B');
+  const areaMap = new Map();
+  for (const stop of stops) {
+    const area = String(stop.clusterArea || stop.cluster_area || stop.clusterRoute || stop.cluster_route || 'Area not set').trim();
+    if (!areaMap.has(area)) areaMap.set(area, []);
+    areaMap.get(area).push(stop);
+  }
+  const areaGroups = [...areaMap.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([area, areaStops]) => ({ area, stops: areaStops }));
 
   const renderStopRow = (r) => {
     let actionsHtml = '';
     if (r.status === 'Delivered') {
       actionsHtml = `<span class="tag ok" style="font-size:11px;padding:3px 8px;font-weight:700">✓ Delivered</span>`;
+    } else if (r.status === 'Failed' && currentUser.role === 'operations') {
+      actionsHtml = `
+        <div style="display:grid;gap:5px;min-width:170px">
+          <span class="tag warn" style="font-size:11px">⚠ Failed: ${escapeHtml(r.outcomeNote || "No reason recorded.")}</span>
+          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="retryFailedDelivery(${jsArg(r.id)})">Requeue for another attempt</button>
+        </div>
+      `;
     } else if (r.status === 'Failed') {
       actionsHtml = `<span class="tag warn" style="font-size:11px;padding:3px 8px;font-weight:700">⚠ Failed</span>`;
     } else if (currentUser.role === 'delivery' && r.status === 'Dispatched') {
       actionsHtml = `
         <div style="display:flex;gap:4px">
-          <button class="primary" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop('${r.id}','Delivered')">Mark Delivered</button>
-          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop('${r.id}','Failed')">Mark Failed</button>
+          <button class="primary" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop(${jsArg(r.id)},'Delivered')">Mark Delivered</button>
+          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop(${jsArg(r.id)},'Failed')">Mark Failed</button>
         </div>
       `;
     } else if (currentUser.role === 'operations' && ['Queued', 'Dispatched'].includes(r.status)) {
@@ -2502,7 +2801,7 @@ function renderDeliveries() {
             <option value="">Select courier</option>
             ${deliveryStaff.map(staff => `<option value="${escapeHtml(staff.id)}" ${r.assignedCourierUid === staff.id ? 'selected' : ''}>${escapeHtml(staff.full_name || staff.email || staff.id)}</option>`).join('')}
           </select>
-          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="assignDeliveryStop('${escapeHtml(r.id)}')">Assign courier</button>
+          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="assignDeliveryStop(${jsArg(r.id)})">Assign courier</button>
         </div>
       `;
     } else {
@@ -2520,25 +2819,22 @@ function renderDeliveries() {
   };
 
   app.innerHTML = `
-    <div class="eyebrow">Delivery staff · dispatched courier stops</div>
-    <h1 class="page-title">My deliveries</h1>
+    <div class="eyebrow">${currentUser.role === 'operations' ? 'Operations workspace · courier assignments' : 'Delivery staff · assigned courier stops'}</div>
+    <h1 class="page-title">${currentUser.role === 'operations' ? 'Delivery Operations' : 'My deliveries'}</h1>
     <p class="subhead">${currentUser.role === 'operations' ? 'Assign each queued delivery to a courier before dispatch.' : 'Only deliveries assigned to your courier account are shown here.'} Delivery grouping is by area; route order is not optimized.</p>
     ${currentUser.role === 'operations' ? `<button class="outline" onclick="loadDeliveryGroups()">Group stops by area</button>` : ''}
     ${deliveryGroups ? `<div class="callout">${escapeHtml(deliveryGroups.limitation)} ${deliveryGroups.groups.map(group => `${escapeHtml(group.area)} (${group.deliveryIds.length})`).join(', ')}</div>` : ''}
     <div class="panel" style="margin-top:22px">
-      <div class="section-bar" style="margin-top:0">
-        <div><h2>Mirpur 10</h2><span class="detail">${routeA.length} assigned stops</span></div>
-        <span class="tag">Route A</span>
-      </div>
-      ${routeA.map(renderStopRow).join('') || '<p class="detail">No Route A deliveries.</p>'}
-
-      <div class="section-bar" style="margin-top:20px">
-        <div><h2>Mirpur 11</h2><span class="detail">${routeB.length} assigned stops</span></div>
-        <span class="tag">Route B</span>
-      </div>
-      ${routeB.map(renderStopRow).join('') || '<p class="detail">No Route B deliveries.</p>'}
-
-      <div class="callout" style="margin-top:16px">Only authenticated delivery staff can update dispatched stops.</div>
+      ${areaGroups.map(({ area, stops: areaStops }) => `
+        <section>
+          <div class="section-bar" style="margin-top:0">
+            <div><h2>${escapeHtml(area)}</h2><span class="detail">${areaStops.length} delivery stops</span></div>
+            <span class="tag">Area</span>
+          </div>
+          ${areaStops.map(renderStopRow).join('')}
+        </section>
+      `).join('') || '<p class="detail">No delivery stops are available for this account.</p>'}
+      <div class="callout" style="margin-top:16px">Only authenticated delivery staff can update dispatched stops. Stops are grouped by delivery area; driving order is not optimized.</div>
     </div>
   `;
 }
@@ -2580,7 +2876,11 @@ function renderSales() {
 function exportSalesCSV() {
   if (!salesReport) return;
   const rows = [['Product', 'Units sold'], ...salesReport.rows.map(item => [item.name, item.units])];
-  const csv = rows.map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\r\n');
+  const csv = rows.map(row => row.map(value => {
+    const raw = String(value);
+    const safe = /^[\s\u0000-\u001f]*[=+\-@]/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replaceAll('"', '""')}"`;
+  }).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
@@ -2615,7 +2915,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  // If not signed in: Lock out catalogue/basket and show Sign In portal
+  // Guests can browse the catalogue; ordering still requires an authenticated customer account.
   currentUser = null;
   isLoggedIn = false;
   basket = {};
@@ -2623,5 +2923,5 @@ document.addEventListener('DOMContentLoaded', async () => {
   authMode = 'login';
   updateHeaderDOM();
   paintNav();
-  showPage('account');
+  showPage('catalogue');
 });
