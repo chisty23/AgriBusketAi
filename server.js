@@ -1,8 +1,10 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
-const { createHash } = require('crypto');
+const { createHash, randomUUID } = require('crypto');
 const { auth, db, projectId } = require('./src/firebase');
+const { getStorage } = require('firebase-admin/storage');
+const { parseProductImageDataUrl } = require('./src/services/productImages');
 const { collections, FieldValue, Timestamp, listDocuments, listOrdersForUser, listOrdersSince } = require('./src/repositories/firestore');
 const { refresh, signIn, signUp } = require('./src/services/firebaseIdentity');
 const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('./src/services/orderInventory');
@@ -59,8 +61,32 @@ app.use(cors({
     return callback(null, false);
   }
 }));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '7mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+
+async function storeProductImage(dataUrl) {
+  const parsed = parseProductImageDataUrl(dataUrl);
+  const bucketName = process.env.FIREBASE_STORAGE_BUCKET;
+  if (!bucketName) {
+    const error = new Error('Product image storage is not configured. Set FIREBASE_STORAGE_BUCKET in the server environment.');
+    error.code = 'PRODUCT_IMAGE_STORAGE_NOT_CONFIGURED';
+    throw error;
+  }
+
+  const bucket = getStorage().bucket(bucketName);
+  const objectPath = `products/${randomUUID()}.${parsed.extension}`;
+  const downloadToken = randomUUID();
+  await bucket.file(objectPath).save(parsed.buffer, {
+    resumable: false,
+    metadata: {
+      contentType: parsed.contentType,
+      cacheControl: 'public, max-age=31536000, immutable',
+      metadata: { firebaseStorageDownloadTokens: downloadToken }
+    }
+  });
+
+  return `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(objectPath)}?alt=media&token=${downloadToken}`;
+}
 
 function clean(value) {
   if (value instanceof Timestamp || (value && typeof value.toDate === 'function')) {
@@ -540,6 +566,16 @@ app.get('/api/products', asyncRoute(async (req, res) => {
 
 app.post('/api/products', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
   if (!validProduct(req.body)) return fail(res, 400, 'Product name, category, detail, and a positive price are required.');
+  let image_url;
+  if (req.body.imageDataUrl) {
+    try {
+      image_url = await storeProductImage(req.body.imageDataUrl);
+    } catch (error) {
+      if (error instanceof TypeError || error instanceof RangeError) return fail(res, 400, error.message);
+      if (error.code === 'PRODUCT_IMAGE_STORAGE_NOT_CONFIGURED') return fail(res, 503, error.message);
+      return fail(res, 503, 'Product image upload failed. Check Firebase Storage configuration and try again.');
+    }
+  }
   const data = {
     name: req.body.name.trim(),
     category: req.body.category.trim(),
@@ -549,6 +585,7 @@ app.post('/api/products', requireAuth, requireRole('operations'), asyncRoute(asy
     stock: req.body.stockQuantity === 0 ? 'Unavailable' : 'In stock',
     active: true,
     emoji: typeof req.body.emoji === 'string' ? req.body.emoji : '🧺',
+    ...(image_url ? { image_url } : {}),
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp()
   };
@@ -590,6 +627,16 @@ app.put('/api/products/:id', requireAuth, requireRole('operations'), asyncRoute(
   }
   if (!Object.keys(requestedUpdate).length && input.active !== true) {
     return fail(res, 400, 'No valid product fields were supplied.');
+  }
+
+  if (input.imageDataUrl) {
+    try {
+      requestedUpdate.image_url = await storeProductImage(input.imageDataUrl);
+    } catch (error) {
+      if (error instanceof TypeError || error instanceof RangeError) return fail(res, 400, error.message);
+      if (error.code === 'PRODUCT_IMAGE_STORAGE_NOT_CONFIGURED') return fail(res, 503, error.message);
+      return fail(res, 503, 'Product image upload failed. Check Firebase Storage configuration and try again.');
+    }
   }
 
   const ref = db.collection(collections.products).doc(req.params.id);
