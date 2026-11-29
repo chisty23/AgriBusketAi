@@ -6,7 +6,7 @@ const { analyzeInventory } = require('../src/ai/inventory');
 const { recommendBasket } = require('../src/ai/recommendations');
 const { groupDeliveriesByArea } = require('../src/ai/delivery');
 const { localIntent } = require('../src/ai/openrouter');
-const { restockedProduct } = require('../src/services/orderInventory');
+const { restockedProduct, stockAfterReceipt } = require('../src/services/orderInventory');
 const {
   aggregateOrderItems,
   calculateOrderItems,
@@ -166,4 +166,13 @@ test('inventory marks lots that expired earlier today as expired', () => {
   ], { now });
   assert.equal(result.spoilageRisks.length, 1);
   assert.equal(result.spoilageRisks[0].risk, 'expired');
+});
+
+
+test('stock receipts require a verified opening count and safe resulting total', () => {
+  assert.equal(stockAfterReceipt(10, 5), 15);
+  assert.equal(stockAfterReceipt(undefined, 5), null);
+  assert.equal(stockAfterReceipt(-1, 5), null);
+  assert.equal(stockAfterReceipt(10, -1), null);
+  assert.equal(stockAfterReceipt(Number.MAX_SAFE_INTEGER, 1), null);
 });
