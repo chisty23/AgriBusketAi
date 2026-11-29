@@ -3,6 +3,11 @@ function isAssignedCourier(delivery, uid) {
     && delivery.assignedCourierUid === uid);
 }
 
+function isActiveCourierProfile(profile) {
+  return Boolean(profile && profile.role === 'delivery'
+    && (!profile.status || String(profile.status).toLowerCase() === 'active'));
+}
+
 function failedDeliveryRetryUpdates(delivery, order) {
   if (!delivery || !order || delivery.status !== 'Failed' || order.status !== 'Failed'
       || !delivery.orderId || delivery.orderId !== order.id) return null;
@@ -17,4 +22,4 @@ function failedDeliveryRetryUpdates(delivery, order) {
   };
 }
 
-module.exports = { isAssignedCourier, failedDeliveryRetryUpdates };
+module.exports = { isAssignedCourier, isActiveCourierProfile, failedDeliveryRetryUpdates };
