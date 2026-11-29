@@ -836,7 +836,7 @@ app.post('/api/procurement/receipt', requireAuth, requireRole('operations'), asy
   const acceptedUnits = Number(input.accepted_units);
   const rejectedUnits = Number(input.rejected_units);
   const unitCost = Number(input.unit_cost);
-  if (typeof input.productId !== 'string' || !input.productId.trim()
+  if (typeof input.productId !== 'string' || !input.productId.trim() || input.productId.trim().length > 128
       || typeof input.supplier_name !== 'string' || !input.supplier_name.trim() || input.supplier_name.trim().length > 120
       || !Number.isSafeInteger(receivedUnits) || !Number.isSafeInteger(acceptedUnits) || !Number.isSafeInteger(rejectedUnits)
       || receivedUnits <= 0 || acceptedUnits < 0 || rejectedUnits < 0
