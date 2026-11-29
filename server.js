@@ -815,7 +815,8 @@ app.get('/api/staff/delivery', requireAuth, requireRole('operations'), asyncRout
   const staff = await listDocuments(collections.users, ref => ref.where('role', '==', 'delivery').limit(100));
   return res.json({
     success: true,
-    data: staff.map(user => ({ id: user.id, full_name: user.full_name || '', email: user.email || '' }))
+    data: staff.filter(isActiveCourierProfile)
+      .map(user => ({ id: user.id, full_name: user.full_name || '', email: user.email || '' }))
   });
 }));
 
