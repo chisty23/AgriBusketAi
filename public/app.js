@@ -1679,9 +1679,9 @@ function renderSubscriberProfileView() {
 
 function renderOperationsProfileView() {
   app.innerHTML = `
-    <div class="eyebrow">Operations & Procurement Workspace</div>
-    <h1 class="page-title">Manager Profile & Hub Controls</h1>
-    <p class="subhead">Staff profile and logistics configuration loaded from Firestore.</p>
+    <div class="eyebrow">Operations account</div>
+    <h1 class="page-title">Manager Profile</h1>
+    <p class="subhead">View your staff account details and sign out.</p>
 
     <div class="layout" style="margin-top:22px">
       <div style="display:flex;flex-direction:column;gap:24px">
