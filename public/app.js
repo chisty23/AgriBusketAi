@@ -936,7 +936,10 @@ function setSchedule(s) {
 // ----------------------------------------------------------------------------
 
 function renderCatalogue() {
-  const cats = ['All', 'Rice and grains', 'Pulses', 'Oil', 'Produce', 'Spices'];
+  const cats = ['All', ...new Set(products
+    .filter(product => product.active !== false && typeof product.category === 'string' && product.category.trim())
+    .map(product => product.category.trim())
+    .sort((a, b) => a.localeCompare(b)))];
   const list = products.filter(p =>
     p.active !== false &&
     (category === 'All' || p.category === category) &&
@@ -953,7 +956,7 @@ function renderCatalogue() {
       <input class="search" aria-label="Search staples" placeholder="⌕  Search staples" value="${escapeHtml(query)}" oninput="query=this.value;renderCatalogue()" />
     </div>
     <div class="categories">
-      ${cats.map(c => `<button class="chip ${category === c ? 'active' : ''}" onclick="setCategory('${c}')">${c}</button>`).join('')}
+      ${cats.map(c => `<button class="chip ${category === c ? 'active' : ''}" onclick="setCategory(decodeURIComponent('${encodeURIComponent(c)}'))">${escapeHtml(c)}</button>`).join('')}
     </div>
     <div class="grid">
       ${list.map(p => productCard(p)).join('') || '<div class="panel">No products match that search.</div>'}
