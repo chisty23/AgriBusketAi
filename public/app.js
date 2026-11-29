@@ -13,7 +13,7 @@
 // ----------------------------------------------------------------------------
 const API_BASE_URL = window.location.protocol === 'file:'
   ? 'http://localhost:3000'
-  : (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ? '' : 'https://agribusketai.onrender.com');
+  : '';
 
 let products = [
   // Rice and Grains
