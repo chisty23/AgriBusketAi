@@ -2510,7 +2510,7 @@ function renderDeliveries() {
     return `
       <div class="delivery-stop">
         <strong>${escapeHtml(r.id)}</strong>
-        <span class="stop-address">${escapeHtml(r.address)}<br><small class="detail">${escapeHtml(r.itemsSummary || r.items_summary || '')}</small><br><small class="detail">${r.assignedCourierName ? 'Courier: ' + escapeHtml(r.assignedCourierName) : (r.status === 'Queued' ? 'No courier assigned' : '')}</small></span>
+        <span class="stop-address">${escapeHtml(r.address)}<br><small class="detail">${escapeHtml(r.itemsSummary || r.items_summary || '')}</small>${r.customerPhone ? '<br><small class="detail">Phone: ' + escapeHtml(r.customerPhone) + '</small>' : ''}<br><small class="detail">${r.assignedCourierName ? 'Courier: ' + escapeHtml(r.assignedCourierName) : (r.status === 'Queued' ? 'No courier assigned' : '')}</small></span>
         <span class="tag ${r.status === 'Failed' ? 'warn' : r.status === 'Delivered' ? 'ok' : ''}">${escapeHtml(r.status)}</span>
         <div>${actionsHtml}</div>
       </div>
