@@ -9,4 +9,11 @@ function restockedProduct(product, quantity) {
   };
 }
 
-module.exports = { restockedProduct };
+function stockAfterReceipt(currentStock, acceptedUnits) {
+  if (!Number.isSafeInteger(currentStock) || currentStock < 0
+      || !Number.isSafeInteger(acceptedUnits) || acceptedUnits < 0) return null;
+  const nextStock = currentStock + acceptedUnits;
+  return Number.isSafeInteger(nextStock) ? nextStock : null;
+}
+
+module.exports = { restockedProduct, stockAfterReceipt };

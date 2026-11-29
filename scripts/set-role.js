@@ -15,7 +15,8 @@ async function setRole() {
 
   await auth.setCustomUserClaims(user.uid, { ...user.customClaims, role });
   await profileRef.set({ role, updatedAt: new Date() }, { merge: true });
-  console.log(`Assigned role "${role}" to Firebase Auth user ${user.uid}.`);
+  await auth.revokeRefreshTokens(user.uid);
+  console.log(`Assigned role "${role}" to Firebase Auth user ${user.uid}; existing sessions were revoked.`);
 }
 
 setRole().catch(error => {

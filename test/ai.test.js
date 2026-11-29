@@ -6,7 +6,7 @@ const { analyzeInventory } = require('../src/ai/inventory');
 const { recommendBasket } = require('../src/ai/recommendations');
 const { groupDeliveriesByArea } = require('../src/ai/delivery');
 const { localIntent } = require('../src/ai/openrouter');
-const { restockedProduct } = require('../src/services/orderInventory');
+const { restockedProduct, stockAfterReceipt } = require('../src/services/orderInventory');
 const {
   aggregateOrderItems,
   calculateOrderItems,
@@ -68,11 +68,13 @@ test('inventory reports spoilage only when expiry dates exist', () => {
 
 test('basket recommendations stay within budget and delivery grouping uses area only', () => {
   const result = recommendBasket([
-    { id: 'rice', price: 420 },
-    { id: 'oil', price: 328, stock: 'Unavailable' }
+    { id: 'rice', price: 420, stockQuantity: 2 },
+    { id: 'oil', price: 328, stock: 'Unavailable', stockQuantity: 10 },
+    { id: 'salt', price: 40 }
   ], [], 500, ['rice']);
   assert.equal(result.total, 420);
   assert.ok(result.total <= 500);
+  assert.deepEqual(result.items.map(item => item.productId), ['rice']);
   assert.deepEqual(groupDeliveriesByArea([
     { id: 'd1', clusterArea: 'Mirpur 10', status: 'Queued' },
     { id: 'd2', clusterArea: 'Mirpur 10', status: 'Dispatched' },
@@ -154,9 +156,7 @@ test('basket recommendations never suggest more than recorded stock', () => {
     { id: 'negative', price: 10, stockQuantity: -2 },
     { id: 'unknown', price: 10 }
   ], [], 100);
-  assert.deepEqual(invalidStock.items, [
-    { productId: 'unknown', quantity: 10, unitPrice: 10 }
-  ]);
+  assert.deepEqual(invalidStock.items, []);
 });
 
 test('inventory marks lots that expired earlier today as expired', () => {
@@ -166,4 +166,13 @@ test('inventory marks lots that expired earlier today as expired', () => {
   ], { now });
   assert.equal(result.spoilageRisks.length, 1);
   assert.equal(result.spoilageRisks[0].risk, 'expired');
+});
+
+
+test('stock receipts require a verified opening count and safe resulting total', () => {
+  assert.equal(stockAfterReceipt(10, 5), 15);
+  assert.equal(stockAfterReceipt(undefined, 5), null);
+  assert.equal(stockAfterReceipt(-1, 5), null);
+  assert.equal(stockAfterReceipt(10, -1), null);
+  assert.equal(stockAfterReceipt(Number.MAX_SAFE_INTEGER, 1), null);
 });

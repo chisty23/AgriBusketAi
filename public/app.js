@@ -859,9 +859,13 @@ function setCategory(c) {
   renderCatalogue();
 }
 
+function hasVerifiedStock(product) {
+  return Number.isSafeInteger(product?.stockQuantity) && product.stockQuantity >= 0;
+}
+
 function changeQty(id, delta) {
   const p = products.find(x => x.id === id);
-  if (!p || p.stock === 'Unavailable') return;
+  if (!p || p.stock === 'Unavailable' || !hasVerifiedStock(p) || p.stockQuantity === 0) return;
   if (delta > 0 && Number.isFinite(p.stockQuantity) && (basket[id] || 0) >= p.stockQuantity) {
     return notify('Requested quantity exceeds available stock.');
   }
@@ -873,7 +877,9 @@ function changeQty(id, delta) {
 
 function addItem(id) {
   const product = products.find(p => p.id === id);
-  if (!product || product.stock === 'Unavailable') return notify('This product is unavailable.');
+  if (!product || product.stock === 'Unavailable' || !hasVerifiedStock(product) || product.stockQuantity === 0) {
+    return notify('This product is unavailable until the store verifies its stock.');
+  }
   if (Number.isFinite(product.stockQuantity) && (basket[id] || 0) >= product.stockQuantity) {
     return notify('Requested quantity exceeds available stock.');
   }
@@ -884,6 +890,11 @@ function addItem(id) {
 }
 
 function basketQty(id, delta) {
+  const product = products.find(item => item.id === id);
+  if (delta > 0 && (!hasVerifiedStock(product) || product.stockQuantity === 0
+      || (basket[id] || 0) >= product.stockQuantity)) {
+    return notify('Requested quantity exceeds verified available stock.');
+  }
   basket[id] = Math.max(0, (basket[id] || 0) + delta);
   if (!basket[id]) delete basket[id];
   orderIdempotencyKey = null;
@@ -929,19 +940,22 @@ function renderCatalogue() {
 
 function productCard(p) {
   const q = basket[p.id] || 1;
-  const none = p.stock === 'Unavailable';
+  const emoji = escapeHtml(p.emoji || '🧺');
+  const verifiedStock = hasVerifiedStock(p);
+  const none = p.stock === 'Unavailable' || !verifiedStock || p.stockQuantity === 0;
+  const stockLabel = !verifiedStock ? 'Stock not verified' : p.stockQuantity === 0 ? 'Out of stock' : p.stock;
   const imgUrl = p.image_url || '';
 
   return `
     <article class="product">
       <div class="product-photo-wrap">
         ${imgUrl ? `<img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(p.name)}" class="product-photo" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'" />` : ''}
-        <div class="product-photo-fallback" style="${imgUrl ? 'display:none' : 'display:grid'}">${p.emoji}</div>
-        <span class="product-badge-emoji">${p.emoji}</span>
+        <div class="product-photo-fallback" style="${imgUrl ? 'display:none' : 'display:grid'}">${emoji}</div>
+        <span class="product-badge-emoji">${emoji}</span>
       </div>
       <div class="product-top">
         <span class="category">${escapeHtml(p.category)}</span>
-        <span class="stock ${p.stock === 'In stock' ? 'good' : p.stock === 'Low stock' ? 'low' : 'none'}">${escapeHtml(p.stock)}</span>
+        <span class="stock ${!verifiedStock || p.stockQuantity === 0 || p.stock === 'Unavailable' ? 'none' : p.stock === 'Low stock' ? 'low' : 'good'}">${escapeHtml(stockLabel)}</span>
       </div>
       <h3>${escapeHtml(p.name)}</h3>
       <div class="detail">${escapeHtml(p.detail)}</div>
@@ -952,7 +966,7 @@ function productCard(p) {
           <span>${q}</span>
           <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',1)">+</button>
         </div>
-        <button class="primary" ${none ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? 'Unavailable' : 'Add'}</button>
+        <button class="primary" ${none ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : 'Add'}</button>
       </div>
     </article>
   `;
@@ -1905,6 +1919,7 @@ function renderCourierProfileView() {
 // FULL-STACK STAKEHOLDER FUNCTIONS (Operations & Courier)
 // ----------------------------------------------------------------------------
 let liveDeliveries = [];
+let deliveryStaff = [];
 let allCustomerOrders = [];
 let procurementNeeds = [];
 let stockReceipts = [];
@@ -1935,12 +1950,38 @@ async function loadDeliveriesFromMySQL() {
     const res = await apiFetch(`${API_BASE_URL}/api/deliveries`);
     const data = await readApiResponse(res);
     liveDeliveries = Array.isArray(data.data) ? data.data : [];
+    if (currentUser?.role === 'operations') {
+      const staffResponse = await apiFetch(`${API_BASE_URL}/api/staff/delivery`);
+      const staffData = await readApiResponse(staffResponse);
+      deliveryStaff = Array.isArray(staffData.data) ? staffData.data : [];
+    } else {
+      deliveryStaff = [];
+    }
   } catch (err) {
     liveDeliveries = [];
     if (currentUser && ['operations', 'delivery'].includes(currentUser.role)) {
       console.error('Deliveries could not be loaded:', err.message);
       notify(`Deliveries could not be loaded: ${err.message}`);
     }
+  }
+}
+
+async function assignDeliveryStop(id) {
+  const select = document.getElementById(`delivery-courier-${id}`);
+  const courierUid = select?.value;
+  if (!courierUid) return notify('Select a delivery courier first.');
+  try {
+    const response = await apiFetch(`${API_BASE_URL}/api/deliveries/${encodeURIComponent(id)}/assignment`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ courierUid })
+    });
+    await readApiResponse(response);
+    notify('Courier assigned to this delivery.');
+    await loadDeliveriesFromMySQL();
+    renderDeliveries();
+  } catch (err) {
+    notify(`Courier assignment failed: ${err.message}`);
   }
 }
 
@@ -2156,7 +2197,8 @@ async function createProduct(event) {
     name: document.getElementById('new-product-name')?.value.trim(),
     category: document.getElementById('new-product-category')?.value.trim(),
     detail: document.getElementById('new-product-detail')?.value.trim(),
-    price: Number(document.getElementById('new-product-price')?.value)
+    price: Number(document.getElementById('new-product-price')?.value),
+    stockQuantity: Number(document.getElementById('new-product-stock')?.value)
   };
   try {
     const response = await apiFetch(`${API_BASE_URL}/api/products`, {
@@ -2331,6 +2373,23 @@ function renderProcurement() {
       </table>
     </div>
 
+    <section class="panel" style="margin-top:20px">
+      <h2>Add a product</h2>
+      <p class="detail">A verified opening stock count is required before customers can order this product.</p>
+      <form onsubmit="createProduct(event)" style="margin-top:14px">
+        <div class="form-row">
+          <div class="form-group"><label class="form-label" for="new-product-name">Product name</label><input id="new-product-name" class="form-input" maxlength="100" required /></div>
+          <div class="form-group"><label class="form-label" for="new-product-category">Category</label><input id="new-product-category" class="form-input" maxlength="60" required /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label" for="new-product-detail">Pack / product detail</label><input id="new-product-detail" class="form-input" maxlength="160" required /></div>
+          <div class="form-group"><label class="form-label" for="new-product-price">Price (Tk)</label><input id="new-product-price" class="form-input" type="number" min="0.01" step="0.01" required /></div>
+        </div>
+        <div class="form-group"><label class="form-label" for="new-product-stock">Opening stock (units)</label><input id="new-product-stock" class="form-input" type="number" min="0" step="1" required /></div>
+        <button class="primary" type="submit">Create product</button>
+      </form>
+    </section>
+
     <!-- BULK BUYING LIST & AGGREGATE DEMAND -->
     <div class="section-bar" style="margin-top:24px">
       <div><h2>Procurement recommendations</h2><span class="detail">Deterministic demand forecast minus recorded numeric stock; review before purchasing.</span></div>
@@ -2435,6 +2494,16 @@ function renderDeliveries() {
           <button class="outline" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop('${r.id}','Failed')">Mark Failed</button>
         </div>
       `;
+    } else if (currentUser.role === 'operations' && ['Queued', 'Dispatched'].includes(r.status)) {
+      actionsHtml = `
+        <div style="display:grid;gap:6px;min-width:170px">
+          <select id="delivery-courier-${escapeHtml(r.id)}" class="form-input" aria-label="Assign courier for delivery ${escapeHtml(r.id)}">
+            <option value="">Select courier</option>
+            ${deliveryStaff.map(staff => `<option value="${escapeHtml(staff.id)}" ${r.assignedCourierUid === staff.id ? 'selected' : ''}>${escapeHtml(staff.full_name || staff.email || staff.id)}</option>`).join('')}
+          </select>
+          <button class="outline" style="font-size:10px;padding:4px 8px" onclick="assignDeliveryStop('${escapeHtml(r.id)}')">Assign courier</button>
+        </div>
+      `;
     } else {
       actionsHtml = `<span class="tag">${r.status === 'Queued' ? 'Awaiting dispatch' : 'View only'}</span>`;
     }
@@ -2442,7 +2511,7 @@ function renderDeliveries() {
     return `
       <div class="delivery-stop">
         <strong>${escapeHtml(r.id)}</strong>
-        <span class="stop-address">${escapeHtml(r.address)}<br><small class="detail">${escapeHtml(r.itemsSummary || r.items_summary || '')}</small></span>
+        <span class="stop-address">${escapeHtml(r.address)}<br><small class="detail">${escapeHtml(r.itemsSummary || r.items_summary || '')}</small>${r.customerPhone ? '<br><small class="detail">Phone: ' + escapeHtml(r.customerPhone) + '</small>' : ''}<br><small class="detail">${r.assignedCourierName ? 'Courier: ' + escapeHtml(r.assignedCourierName) : (r.status === 'Queued' ? 'No courier assigned' : '')}</small></span>
         <span class="tag ${r.status === 'Failed' ? 'warn' : r.status === 'Delivered' ? 'ok' : ''}">${escapeHtml(r.status)}</span>
         <div>${actionsHtml}</div>
       </div>
@@ -2452,7 +2521,7 @@ function renderDeliveries() {
   app.innerHTML = `
     <div class="eyebrow">Delivery staff · dispatched courier stops</div>
     <h1 class="page-title">My deliveries</h1>
-    <p class="subhead">Stops are loaded from Firestore. Delivery grouping is by area only; route order is not optimized.</p>
+    <p class="subhead">${currentUser.role === 'operations' ? 'Assign each queued delivery to a courier before dispatch.' : 'Only deliveries assigned to your courier account are shown here.'} Delivery grouping is by area; route order is not optimized.</p>
     ${currentUser.role === 'operations' ? `<button class="outline" onclick="loadDeliveryGroups()">Group stops by area</button>` : ''}
     ${deliveryGroups ? `<div class="callout">${escapeHtml(deliveryGroups.limitation)} ${deliveryGroups.groups.map(group => `${escapeHtml(group.area)} (${group.deliveryIds.length})`).join(', ')}</div>` : ''}
     <div class="panel" style="margin-top:22px">

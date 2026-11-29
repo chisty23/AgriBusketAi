@@ -27,3 +27,35 @@ test('protected API routes reject unauthenticated requests', async t => {
     assert.equal((await response.json()).success, false);
   }
 });
+
+
+test('Render liveness endpoint responds without requiring Firebase', async t => {
+  const server = app.listen(0);
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await new Promise(resolve => server.once('listening', resolve));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/healthz`);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).service, 'agribasket-api');
+});
+
+test('login endpoint throttles repeated attempts from one client', async t => {
+  const server = app.listen(0);
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await new Promise(resolve => server.once('listening', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/api/login`;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(response.status, 400);
+  }
+  const limited = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}'
+  });
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get('retry-after')) > 0);
+});

@@ -7,7 +7,7 @@
 - Authentication: Firebase Authentication email/password; API verifies Firebase ID tokens.
 - Data: Firebase Firestore through a server-only Firebase Admin SDK repository.
 - AI: deterministic Node.js calculations; optional OpenRouter intent classification from the backend.
-- Hosting: Firebase Hosting with an `/api/**` rewrite to Cloud Run (`agribasket-api`, `us-central1`).
+- Hosting: Render web service serving both the static frontend and Express API from the same origin. The frontend calls relative `/api` paths.
 
 Firestore collections are `users/{uid}`, `products/{productId}`, `orders/{orderId}` (items embedded), `stockReceipts/{receiptId}`, `deliveries/{deliveryId}`, and optional `stockLots/{lotId}`. User and order links use Firebase UIDs. Firestore rules deny direct client access; the API uses the Admin SDK.
 
@@ -18,12 +18,12 @@ Firestore collections are `users/{uid}`, `products/{productId}`, `orders/{orderI
 | Customer registration and login | Forms use API; no demo passwords | Firebase Auth REST flow; customer-only signup | User profile in Firestore | Partially implemented | Enable Email/Password, configure API key/credentials, then run end-to-end account tests. |
 | Staff authorization | Role-specific views | ID-token verification and operations/delivery custom claims | Staff profile and claims | Partially implemented | Provision staff with `npm run set-role -- <email> <operations\|delivery>`; verify in the configured project. |
 | Profile management | View/edit forms | Own-profile authorization; Auth-managed email/password | `users/{uid}` | Partially implemented | Live Firebase verification remains. Recurring schedule/cutoff fields are not automated. |
-| Product catalogue and admin CRUD | Catalogue and operator add/edit/unavailable controls | Public read; operator-only mutations | `products/{productId}` | Partially implemented | Seed/configure Firestore and verify operator access. Numeric stock is optional and must be entered from trusted inventory records. |
-| Basket and price calculation | Quantity controls and totals | Server re-reads current product prices and recomputes totals | Product docs; no persistent basket | Partially implemented | Stock is enforced/decremented only where a numeric `stockQuantity` exists; basket is browser-session state. |
+| Product catalogue and admin CRUD | Catalogue and operator add/edit/unavailable controls | Public read; operator-only mutations | `products/{productId}` | Partially implemented | Every sellable product now needs a verified non-negative integer `stockQuantity`; existing products must be reconciled with a physical count before ordering is enabled. |
+| Basket and price calculation | Quantity controls and totals | Server re-reads current product prices and stock inside the order transaction | Product docs; no persistent basket | Partially implemented | Unknown stock now blocks checkout. Basket remains browser-session state; payments are not integrated. |
 | Orders and delivery creation | Checkout and history; idempotency key | Transactionally stores order, items, and queued stop; rejects invalid quantities; transitions are constrained | `orders`, `deliveries`, product stock | Partially implemented | Requires Firebase integration testing and real numeric stock. No payment processing. |
 | Subscription pause/skip | Controls persist order-cycle flags | Own-order authorization | `cycleStatus` on order | Partially implemented | No recurring order scheduler, delivery cutoff enforcement, or future-cycle generator exists. |
 | Procurement and receipts | Live recommendation table and receipt form | Deterministic recommendations; operator-only receipt writes | Product stock and `stockReceipts` | Partially implemented | Numeric inventory and per-product procurement constraints are not present in the supplied SQL fixture; purchasing remains approval-only/manual. |
-| Delivery updates | Courier stop controls and required failure reason | Delivery-role-only updates; only dispatched stops can complete | `deliveries` and matching `orders` | Partially implemented | All delivery-role accounts can see all stops; individual courier assignment, coordinates, and proof-of-delivery are not implemented. Stops are grouped by area only. |
+| Delivery updates | Operations assigns a courier; courier sees assigned stops only | Assignment is checked on reads and status updates; only dispatched assigned stops can be completed | `deliveries` and matching `orders` | Partially implemented | Existing unassigned stops need assignment. Coordinates, proof-of-delivery, and optimized routing are not implemented. |
 | Sales reports/export | Report and CSV download | Delivered-order aggregates, limited to 1,000 recent orders | `orders` and `products` | Partially implemented | Validate against production data; larger reporting needs paginated/aggregated reporting. |
 | Forecasting | Procurement view | Four-week mean/ceiling forecast; requires activity in at least two weeks | Recent orders | Partially implemented | No forecast is returned when history is insufficient; not statistically validated for seasonality. |
 | Inventory/spoilage | Risk panel | Low-stock detection and 14-day expiry checks | Numeric product stock; optional `stockLots` | Partially implemented | No spoilage estimate without actual lot quantities and expiry dates. |
@@ -54,8 +54,13 @@ The `audit-fixes-2026-11` branch contains these targeted changes:
 - Basket and procurement recommendations reject malformed stock counts instead of treating fractional or negative counts as unlimited stock.
 - Stock receipt inputs require a non-empty supplier and safe integer quantities; malformed existing stock counts are rejected.
 - Cancellation restocking avoids writing totals outside JavaScript's safe integer range.
+- Orders now require a recorded safe-integer stock quantity; the customer catalogue blocks products with unknown or zero stock.
+- New products require an opening stock count, and demo seed products carry explicitly marked demo quantities.
+- Delivery stops are assigned to Firebase delivery-role accounts. Courier reads and delivery updates are restricted to the assigned UID; operations can reassign queued or dispatched stops.
+- Orders cannot move to Dispatched until a courier is assigned. Repeated requests with the same idempotency key return the existing order with HTTP 200.
+- Added `/healthz` for Render liveness checks, API no-store/security headers, and basic login/registration throttles.
 
-These changes are source-level fixes only. Automated tests, live Firebase behavior, Cloud Run deployment, and the hosted website have not been executed or verified in this review environment.
+These changes are source-level fixes only. Automated tests do not prove live Firebase behavior or the Render deployment. Render health, Firebase Auth, Firestore permissions, real stock counts, and live order/delivery flows still need checks against the deployed service.
 
 ## Local setup
 
@@ -77,28 +82,28 @@ These changes are source-level fixes only. Automated tests, live Firebase behavi
    npm run set-role -- courier@example.com delivery
    ```
 
-   The target user must already have registered and have a Firestore profile. They must refresh/sign in again to receive updated custom claims.
+   The target user must already have registered and have a Firestore profile. The script revokes existing sessions after changing the role, so the user must sign in again to receive the updated custom claims.
 
-## Firebase and deployment configuration
+## Render deployment configuration
 
-- `firebase.json` hosts only `public/` and rewrites `/api/**` to Cloud Run service `agribasket-api` in `us-central1`.
-- `.gcloudignore` excludes local environment files, SQL fixtures, and source ZIP archives from Cloud Build uploads.
-- `firestore.rules` denies all direct client reads/writes. Deploy it with `firestore.indexes.json`.
-- Run the API on Cloud Run using the included `Dockerfile`. Give its service account only the Firestore access and Firebase Authentication Admin permissions required by the API.
-- Set `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_API_KEY`, and `CORS_ORIGINS` as Cloud Run environment configuration. Put the replacement `OPENROUTER_API_KEY` in Secret Manager, not a Docker build argument or browser setting.
-- `OPENROUTER_MODELS` is an optional comma-separated model fallback list. No model is called unless both the key and model list are configured. The API validates the model's JSON intent and falls back to local English/Bangla keyword classification if all configured models fail. The model receives only the question for intent classification, not business records. API answers are generated from Firestore results. Model pricing/availability is not guaranteed; configure only models you have approved.
-- AI request limiting is in-memory per API instance. Use a shared rate limiter before scaling horizontally.
-- No Firebase Storage feature exists in the source, so no Storage bucket/rules were added.
+The project is intended to run as one Render web service. Render serves `public/` and the Express API from the same origin, so the browser uses relative `/api` URLs. Configure the Render service as follows:
 
-Before deploying, manually approve any required billing, enable Cloud Run/Firestore/Auth/Cloud Build APIs, grant IAM, and create the replacement OpenRouter secret in Secret Manager. In PowerShell, set the project ID and deploy:
+- Runtime: Node.js 22 or the included Dockerfile.
+- Build command: `npm ci`.
+- Start command: `npm start`.
+- Health check path: `/healthz` (liveness only; it does not depend on Firestore).
+- Required environment variables: `FIREBASE_PROJECT_ID`, `FIREBASE_WEB_API_KEY`, and `GOOGLE_APPLICATION_CREDENTIALS`.
+- For `GOOGLE_APPLICATION_CREDENTIALS`, use a Render secret file containing a Firebase service-account JSON key and set the variable to that mounted file path. Never commit the JSON key.
+- Optional: `OPENROUTER_API_KEY` and `OPENROUTER_MODELS`. Store the key as a Render secret, never in frontend code or Git.
+- Optional: `CORS_ORIGINS` only when a separate frontend origin needs API access. Same-origin Render hosting does not require CORS.
 
-```powershell
-$env:FIREBASE_PROJECT_ID = "agribusketai"
-gcloud run deploy agribasket-api --source . --region us-central1 --project $env:FIREBASE_PROJECT_ID --allow-unauthenticated
-firebase deploy --only firestore:rules,firestore:indexes,hosting --project $env:FIREBASE_PROJECT_ID
-```
+The `/api/health` endpoint checks Firestore connectivity and returns HTTP 503 when Firestore is unavailable. The `/healthz` endpoint is intended for Render's process health check. The included `Dockerfile` uses Node.js 22 and starts the same Express application.
 
-Configure the Cloud Run service environment (`FIREBASE_PROJECT_ID`, `FIREBASE_WEB_API_KEY`, and `CORS_ORIGINS` set to the exact deployed Hosting origin(s)); mount `OPENROUTER_API_KEY` from Secret Manager only if using OpenRouter. Public Cloud Run invocation is needed for the Hosting rewrite; API business routes still require Firebase ID tokens. No URL is available until these account actions and deployment are completed.
+`firestore.rules` denies direct client reads and writes; the backend uses Firebase Admin SDK. Deploy the rules and indexes to the Firebase project separately if you change them. No Firebase Hosting or Cloud Run deployment is required for the Render setup. The existing `firebase.json` Cloud Run rewrite is legacy configuration and is not used by the Render service.
+
+The AI assistant uses OpenRouter only when both the key and model list are configured. The model classifies the question into a supported intent; the API builds the answer from Firestore records. The model does not receive business records. If model calls fail or are not configured, local English/Bangla intent matching is used.
+
+Login and registration throttles, plus the AI assistant limit, are process-local. They reduce basic abuse on a single Render instance but are not shared across multiple instances. Add a shared Redis-backed rate limiter before enabling horizontal scaling. No Firebase Storage feature exists in the source.
 
 ## Legacy data migration
 
@@ -122,4 +127,4 @@ The supplied `database.sql` is a demo schema/fixture, not an export of the expir
 
 ## Tests
 
-`npm test` runs deterministic AI unit tests and verifies anonymous requests cannot access protected API routes. These tests do not contact Firebase, OpenRouter, or the expired SQL database. Live Firebase CRUD/auth, real stock transactions, and deployment remain unverified until Firebase resources and credentials are configured.
+`npm test` runs deterministic AI, inventory, courier-ownership, health, and API authorization tests. GitHub Actions also runs `node --check` on the frontend, backend, scripts, and test files. These checks do not contact Firebase, OpenRouter, or the expired SQL database. Live Firebase CRUD/auth, real stock transactions, and deployment remain unverified until Firebase resources and credentials are configured.

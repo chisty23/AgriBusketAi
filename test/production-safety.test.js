@@ -1,0 +1,38 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { calculateOrderItems } = require('../src/services/orders');
+const { isAssignedCourier } = require('../src/services/deliveryAccess');
+
+test('orders reject products without a verified stock quantity', () => {
+  const products = new Map([['rice', { name: 'Rice', price: 100 }]]);
+  assert.throws(
+    () => calculateOrderItems(new Map([['rice', 1]]), products),
+    { status: 409, message: /no verified stock quantity/i }
+  );
+});
+
+test('orders reject malformed stock quantities instead of treating them as unlimited', () => {
+  for (const stockQuantity of [1.5, -1, Number.MAX_SAFE_INTEGER + 1, '10']) {
+    const products = new Map([['rice', { name: 'Rice', price: 100, stockQuantity }]]);
+    assert.throws(
+      () => calculateOrderItems(new Map([['rice', 1]]), products),
+      { status: 409 }
+    );
+  }
+});
+
+test('orders reject quantities above the recorded stock', () => {
+  const products = new Map([['rice', { name: 'Rice', price: 100, stockQuantity: 2 }]]);
+  assert.throws(
+    () => calculateOrderItems(new Map([['rice', 3]]), products),
+    { status: 409, message: /insufficient stock/i }
+  );
+});
+
+test('a courier can only act on a delivery assigned to that exact account', () => {
+  const delivery = { assignedCourierUid: 'courier-123' };
+  assert.equal(isAssignedCourier(delivery, 'courier-123'), true);
+  assert.equal(isAssignedCourier(delivery, 'courier-456'), false);
+  assert.equal(isAssignedCourier(delivery, ''), false);
+  assert.equal(isAssignedCourier(null, 'courier-123'), false);
+});
