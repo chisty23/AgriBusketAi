@@ -2390,6 +2390,14 @@ async function saveProductEdit(event, id) {
   const update = { name, category, detail, price };
   if (stockValue !== '') update.stockQuantity = Number(stockValue);
   if (stockStatus) update.stock = stockStatus;
+  const existingProduct = products.find(item => item.id === id);
+  const finalStockQuantity = update.stockQuantity ?? existingProduct?.stockQuantity;
+  if (stockStatus && stockStatus !== 'Unavailable' && !Number.isSafeInteger(finalStockQuantity)) {
+    return notify('Record a verified whole-number stock count before marking this product In stock or Low stock.');
+  }
+  if (finalStockQuantity === 0 && stockStatus && stockStatus !== 'Unavailable') {
+    return notify('A product with zero stock must be marked Unavailable.');
+  }
   if (!name || name.length > 100 || !category || category.length > 60 || detail.length > 160
       || !Number.isFinite(price) || price <= 0 || price > 10000000
       || (update.stockQuantity !== undefined && (!Number.isSafeInteger(update.stockQuantity) || update.stockQuantity < 0))) {
