@@ -811,19 +811,22 @@ app.get('/api/procurement/receipts', requireAuth, requireRole('operations'), asy
 
 app.post('/api/procurement/receipt', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
   const input = req.body || {};
+  const productId = typeof input.productId === 'string' ? input.productId.trim() : '';
   const receivedUnits = Number(input.received_units);
   const acceptedUnits = Number(input.accepted_units);
   const rejectedUnits = Number(input.rejected_units);
   const unitCost = Number(input.unit_cost);
-  if (typeof input.productId !== 'string' || !input.productId.trim() || input.productId.trim().length > 128
+  const accountedUnits = acceptedUnits + rejectedUnits;
+  if (!productId || productId.length > 128
       || typeof input.supplier_name !== 'string' || !input.supplier_name.trim() || input.supplier_name.trim().length > 120
       || !Number.isSafeInteger(receivedUnits) || !Number.isSafeInteger(acceptedUnits) || !Number.isSafeInteger(rejectedUnits)
       || receivedUnits <= 0 || acceptedUnits < 0 || rejectedUnits < 0
-      || acceptedUnits + rejectedUnits !== receivedUnits || !Number.isFinite(unitCost) || unitCost < 0 || unitCost > 10000000
+      || !Number.isSafeInteger(accountedUnits) || accountedUnits !== receivedUnits
+      || !Number.isFinite(unitCost) || unitCost < 0 || unitCost > 10000000
       || (input.rejection_reason !== undefined && (typeof input.rejection_reason !== 'string' || input.rejection_reason.length > 255))) {
     return fail(res, 400, 'Enter a product, supplier (up to 120 characters), valid whole-unit counts, non-negative unit cost, and a rejection reason of at most 255 characters.');
   }
-  const productRef = db.collection(collections.products).doc(input.productId);
+  const productRef = db.collection(collections.products).doc(productId);
   const receiptRef = db.collection(collections.receipts).doc();
   await db.runTransaction(async transaction => {
     const productSnapshot = await transaction.get(productRef);
@@ -841,7 +844,7 @@ app.post('/api/procurement/receipt', requireAuth, requireRole('operations'), asy
     }
     transaction.create(receiptRef, {
       id: receiptRef.id,
-      productId: input.productId,
+      productId,
       productName: product.name,
       supplierName: input.supplier_name.trim(),
       receivedUnits,
