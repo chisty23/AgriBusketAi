@@ -558,53 +558,77 @@ app.post('/api/products', requireAuth, requireRole('operations'), asyncRoute(asy
 }));
 
 app.put('/api/products/:id', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
-  const update = {};
+  const input = req.body || {};
+  const requestedUpdate = {};
   const fieldLimits = { name: 100, category: 60, detail: 160, emoji: 16, stock: 20 };
   for (const field of Object.keys(fieldLimits)) {
-    if (req.body[field] !== undefined) {
-      if (typeof req.body[field] !== 'string' || (field !== 'detail' && !req.body[field].trim())
-          || req.body[field].trim().length > fieldLimits[field]) {
+    if (input[field] !== undefined) {
+      if (typeof input[field] !== 'string' || (field !== 'detail' && !input[field].trim())
+          || input[field].trim().length > fieldLimits[field]) {
         return fail(res, 400, `${field} must be a valid string of at most ${fieldLimits[field]} characters.`);
       }
-      update[field] = req.body[field].trim();
+      requestedUpdate[field] = input[field].trim();
     }
   }
-  if (req.body.stock !== undefined && !['In stock', 'Low stock', 'Unavailable'].includes(update.stock)) {
+  if (input.stock !== undefined && !['In stock', 'Low stock', 'Unavailable'].includes(requestedUpdate.stock)) {
     return fail(res, 400, 'Stock must be In stock, Low stock, or Unavailable.');
   }
-  if (req.body.price !== undefined) {
-    if (!Number.isFinite(Number(req.body.price)) || Number(req.body.price) <= 0 || Number(req.body.price) > 10000000) {
+  if (input.price !== undefined) {
+    if (!Number.isFinite(Number(input.price)) || Number(input.price) <= 0 || Number(input.price) > 10000000) {
       return fail(res, 400, 'Price must be a positive number no greater than 10,000,000.');
     }
-    update.price = Number(req.body.price);
+    requestedUpdate.price = Number(input.price);
   }
-  if (req.body.stockQuantity !== undefined) {
-    if (!Number.isSafeInteger(Number(req.body.stockQuantity)) || Number(req.body.stockQuantity) < 0) {
+  if (input.stockQuantity !== undefined) {
+    if (!Number.isSafeInteger(Number(input.stockQuantity)) || Number(input.stockQuantity) < 0) {
       return fail(res, 400, 'Stock quantity must be a non-negative integer.');
     }
-    update.stockQuantity = Number(req.body.stockQuantity);
+    requestedUpdate.stockQuantity = Number(input.stockQuantity);
   }
-  if (req.body.active !== undefined && req.body.active !== true) {
+  if (input.active !== undefined && input.active !== true) {
     return fail(res, 400, 'Products can be reactivated here only after a verified positive stock count is available.');
   }
-  if (!Object.keys(update).length && req.body.active !== true) return fail(res, 400, 'No valid product fields were supplied.');
-  update.updatedAt = FieldValue.serverTimestamp();
-  const ref = db.collection(collections.products).doc(req.params.id);
-  const snapshot = await ref.get();
-  if (!snapshot.exists) return fail(res, 404, 'Product not found.');
-  const stockUpdate = resolveProductStockUpdate(snapshot.data(), req.body.stock, update.stockQuantity);
-  if (!stockUpdate) return fail(res, 400, 'Stock status must agree with the verified numeric quantity. Zero stock must be marked Unavailable.');
-  Object.assign(update, stockUpdate);
-  if (req.body.active === true) {
-    const nextQuantity = update.stockQuantity ?? snapshot.data().stockQuantity;
-    const nextStock = update.stock ?? snapshot.data().stock;
-    if (!Number.isSafeInteger(nextQuantity) || nextQuantity <= 0 || nextStock === 'Unavailable') {
-      return fail(res, 409, 'Record a positive verified stock quantity and mark the product In stock or Low stock before reactivating it.');
-    }
-    update.active = true;
+  if (!Object.keys(requestedUpdate).length && input.active !== true) {
+    return fail(res, 400, 'No valid product fields were supplied.');
   }
-  await ref.update(update);
-  return res.json({ success: true, data: clean({ id: ref.id, ...snapshot.data(), ...update }) });
+
+  const ref = db.collection(collections.products).doc(req.params.id);
+  const outcome = await db.runTransaction(async transaction => {
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) return { failure: { status: 404, message: 'Product not found.' } };
+    const current = snapshot.data();
+    const update = {
+      ...requestedUpdate,
+      updatedAt: FieldValue.serverTimestamp()
+    };
+    const stockUpdate = resolveProductStockUpdate(current, input.stock, requestedUpdate.stockQuantity);
+    if (!stockUpdate) {
+      return {
+        failure: {
+          status: 400,
+          message: 'Stock status must agree with the verified numeric quantity. Zero stock must be marked Unavailable.'
+        }
+      };
+    }
+    Object.assign(update, stockUpdate);
+    if (input.active === true) {
+      const nextQuantity = update.stockQuantity ?? current.stockQuantity;
+      const nextStock = update.stock ?? current.stock;
+      if (!Number.isSafeInteger(nextQuantity) || nextQuantity <= 0 || nextStock === 'Unavailable') {
+        return {
+          failure: {
+            status: 409,
+            message: 'Record a positive verified stock quantity and mark the product In stock or Low stock before reactivating it.'
+          }
+        };
+      }
+      update.active = true;
+    }
+    transaction.update(ref, update);
+    return { data: clean({ id: ref.id, ...current, ...update }) };
+  });
+  if (outcome.failure) return fail(res, outcome.failure.status, outcome.failure.message);
+  return res.json({ success: true, data: outcome.data });
 }));
 
 app.delete('/api/products/:id', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
