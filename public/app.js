@@ -1398,7 +1398,7 @@ function renderSignupView() {
         <div class="panel-head">
           <div>
             <h2>Create New Account</h2>
-            <span class="detail">Saves to table <code>users</code> via <code>POST /api/profile</code></span>
+            <span class="detail">Creates a Firebase Authentication account and a Firestore <code>users</code> profile</span>
           </div>
         </div>
 
@@ -1439,7 +1439,7 @@ function renderSignupView() {
           <div id="subscriber-specific-fields">
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label" for="signup-plan">Subscription Box Type *</label>
+                <label class="form-label" for="signup-plan">Pantry Box Preference *</label>
                 <select id="signup-plan" class="form-input">
                   <option value="Family Essentials Pantry Box">Family Essentials Pantry Box</option>
                   <option value="Student Quick-Prep Box">Student Quick-Prep Box</option>
@@ -1599,7 +1599,7 @@ function renderSubscriberProfileView() {
               </div>
 
               <div class="form-group">
-                <label class="form-label" for="edit-plan">Subscription Plan / Box Type *</label>
+                <label class="form-label" for="edit-plan">Pantry Box Preference *</label>
                 <select id="edit-plan" class="form-input">
                   <option value="Family Essentials Pantry Box" ${currentUser.subscription_plan === 'Family Essentials Pantry Box' ? 'selected' : ''}>Family Essentials Pantry Box</option>
                   <option value="Student Quick-Prep Box" ${currentUser.subscription_plan === 'Student Quick-Prep Box' ? 'selected' : ''}>Student Quick-Prep Box</option>
@@ -2484,8 +2484,8 @@ function renderProcurement() {
     <!-- INCOMING CUSTOMER ORDERS PIPELINE (OPERATIONS MANAGER ORDER MANAGEMENT) -->
     <div class="section-bar">
       <div>
-        <h2>Customer Subscription Orders</h2>
-        <span class="detail">Manage order validation, packing, and courier dispatch.</span>
+        <h2>Customer Orders</h2>
+        <span class="detail">Review incoming orders, packing, and courier dispatch.</span>
       </div>
       <button class="outline" onclick="loadOrdersForOperations().then(() => renderProcurement())">⟳ Refresh Orders</button>
     </div>
@@ -2496,7 +2496,7 @@ function renderProcurement() {
           <tr>
             <th>Order ID</th>
             <th>Customer & Area</th>
-            <th>Rhythm</th>
+            <th>Schedule preference</th>
             <th>Total Amount</th>
             <th>Items Summary</th>
             <th>Status</th>
