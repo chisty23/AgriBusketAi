@@ -7,6 +7,7 @@ const { recommendBasket } = require('../src/ai/recommendations');
 const { groupDeliveriesByArea } = require('../src/ai/delivery');
 const { localIntent } = require('../src/ai/openrouter');
 const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require('../src/services/orderInventory');
+const { failedDeliveryRetryUpdates } = require('../src/services/deliveryAccess');
 const {
   aggregateOrderItems,
   calculateOrderItems,
@@ -190,4 +191,22 @@ test('cancellation prepares all stock restorations before any writes', () => {
     null
   );
   assert.deepEqual(stockRestorationUpdates([{ productId: 'rice', quantity: 2 }], new Map(), false), []);
+});
+
+
+test('failed delivery retry requeues only a matching failed order and delivery', () => {
+  const delivery = { id: 'order-1', orderId: 'order-1', status: 'Failed', assignedCourierUid: 'courier-1' };
+  const order = { id: 'order-1', status: 'Failed' };
+  assert.deepEqual(failedDeliveryRetryUpdates(delivery, order), {
+    delivery: {
+      status: 'Queued',
+      assignedCourierUid: null,
+      assignedCourierName: null,
+      assignedAt: null
+    },
+    order: { status: 'Preparing' }
+  });
+  assert.equal(failedDeliveryRetryUpdates({ ...delivery, status: 'Delivered' }, order), null);
+  assert.equal(failedDeliveryRetryUpdates(delivery, { ...order, status: 'Dispatched' }), null);
+  assert.equal(failedDeliveryRetryUpdates(delivery, { ...order, id: 'different-order' }), null);
 });
