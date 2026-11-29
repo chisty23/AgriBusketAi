@@ -513,6 +513,50 @@ test('conversational assistant matches Bangla and Banglish language', async () =
   }
 });
 
+
+test('provider configuration keeps Groq first and OpenRouter as fallback', () => {
+  const { configuredProviderModels } = require('../src/ai/openrouter');
+  const providers = configuredProviderModels({
+    providers: [
+      { name: 'Groq', apiKey: 'groq-test', baseUrl: 'https://api.groq.com/openai/v1', models: ['openai/gpt-oss-20b'] },
+      { name: 'OpenRouter', apiKey: 'router-test', baseUrl: 'https://openrouter.ai/api/v1', models: ['openrouter/free'] }
+    ]
+  });
+  assert.deepEqual(providers.map(provider => provider.name), ['Groq', 'OpenRouter']);
+  assert.equal(providers[0].model, 'openai/gpt-oss-20b');
+  assert.equal(providers[1].model, 'openrouter/free');
+});
+
+test('conversation requests use the configured Groq-compatible endpoint and model', async () => {
+  const { generateConversationalAnswer } = require('../src/ai/openrouter');
+  const originalFetch = global.fetch;
+  let requestUrl = '';
+  let requestBody;
+  let authorization = '';
+  global.fetch = async (url, options) => {
+    requestUrl = url;
+    requestBody = JSON.parse(options.body);
+    authorization = options.headers.Authorization;
+    return { ok: true, json: async () => ({ choices: [{ message: { content: 'Hello from Groq.' } }] }) };
+  };
+  try {
+    const answer = await generateConversationalAnswer('Hello', {
+      providers: [{
+        name: 'Groq',
+        apiKey: 'test-groq-key',
+        baseUrl: 'https://api.groq.com/openai/v1',
+        models: ['openai/gpt-oss-20b']
+      }]
+    });
+    assert.equal(answer, 'Hello from Groq.');
+    assert.equal(requestUrl, 'https://api.groq.com/openai/v1/chat/completions');
+    assert.equal(requestBody.model, 'openai/gpt-oss-20b');
+    assert.equal(authorization, 'Bearer test-groq-key');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('conversation fallback does not redirect users to the business menu', () => {
   const { conversationFallback } = require('../src/ai/openrouter');
   assert.match(conversationFallback('I had a bad day'), /conversation service/i);
