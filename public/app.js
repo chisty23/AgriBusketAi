@@ -889,6 +889,7 @@ function changeQty(id, delta) {
   const p = products.find(x => x.id === id);
   if (!p || p.active === false || p.stock === 'Unavailable' || !hasVerifiedStock(p) || p.stockQuantity === 0) return;
   if (delta > 0 && (basket[id] || 0) >= 100) return notify('The maximum is 100 units per product in one order.');
+  if (delta > 0 && !(basket[id] || 0) && Object.keys(basket).length >= 50) return notify('A checkout can contain up to 50 different products.');
   if (delta > 0 && Number.isFinite(p.stockQuantity) && (basket[id] || 0) >= p.stockQuantity) {
     return notify('Requested quantity exceeds available stock.');
   }
@@ -905,6 +906,7 @@ function addItem(id) {
     return notify('This product is unavailable until the store verifies its stock.');
   }
   if ((basket[id] || 0) >= 100) return notify('The maximum is 100 units per product in one order.');
+  if (!(basket[id] || 0) && Object.keys(basket).length >= 50) return notify('A checkout can contain up to 50 different products.');
   if (Number.isFinite(product.stockQuantity) && (basket[id] || 0) >= product.stockQuantity) {
     return notify('Requested quantity exceeds available stock.');
   }
@@ -917,6 +919,7 @@ function addItem(id) {
 
 function basketQty(id, delta) {
   const product = products.find(item => item.id === id);
+  if (delta > 0 && !(basket[id] || 0) && Object.keys(basket).length >= 50) return notify('A checkout can contain up to 50 different products.');
   if (delta > 0 && (!product || product.active === false || product.stock === 'Unavailable'
       || !hasVerifiedStock(product) || product.stockQuantity === 0
       || (basket[id] || 0) >= product.stockQuantity || (basket[id] || 0) >= 100)) {
@@ -1001,9 +1004,9 @@ function productCard(p) {
         <div class="qty">
           <button aria-label="Decrease ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',-1)" ${q === 0 ? 'disabled' : ''}>−</button>
           <span>${q}</span>
-          <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',1)" ${none || q >= p.stockQuantity || q >= 100 ? 'disabled' : ''}>+</button>
+          <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',1)" ${none || q >= p.stockQuantity || q >= 100 || (!q && Object.keys(basket).length >= 50) ? 'disabled' : ''}>+</button>
         </div>
-        <button class="primary" ${none || q >= p.stockQuantity || q >= 100 ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : q >= 100 ? 'Order limit reached' : q >= p.stockQuantity ? 'Max stock' : q ? 'Add more' : 'Add'}</button>
+        <button class="primary" ${none || q >= p.stockQuantity || q >= 100 || (!q && Object.keys(basket).length >= 50) ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : q >= 100 ? 'Order limit reached' : q >= p.stockQuantity ? 'Max stock' : !q && Object.keys(basket).length >= 50 ? 'Product limit reached' : q ? 'Add more' : 'Add'}</button>
       </div>
     </article>
   `;
