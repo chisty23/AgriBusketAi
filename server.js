@@ -758,8 +758,8 @@ app.put('/api/deliveries/:id/assignment', requireAuth, requireRole('operations')
       return;
     }
     const delivery = snapshot.data();
-    if (!['Queued', 'Dispatched'].includes(delivery.status) || delivery.assignedCourierUid) {
-      failure = { status: 409, message: 'Only unassigned queued or legacy dispatched deliveries can be assigned.' };
+    if (!['Queued', 'Dispatched'].includes(delivery.status)) {
+      failure = { status: 409, message: 'Only queued or dispatched deliveries can be assigned.' };
       return;
     }
     transaction.update(ref, {
