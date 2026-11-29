@@ -84,6 +84,19 @@ test('inventory flags zero stock and recognizes snake_case expiry fields', () =>
   assert.equal(result.spoilageRisks.length, 1);
 });
 
+test('inventory and procurement ignore inactive products when suggesting replenishment', () => {
+  const inventory = analyzeInventory([
+    { id: 'inactive-rice', active: false, stockQuantity: 0 },
+    { id: 'active-dal', active: true, stockQuantity: 0 }
+  ], []);
+  assert.deepEqual(inventory.lowStock.map(item => item.productId), ['active-dal']);
+  const recommendations = recommendProcurement([
+    { productId: 'inactive-rice', forecastUnits: 10, status: 'forecast' }
+  ], [{ id: 'inactive-rice', active: false, stockQuantity: 0 }]);
+  assert.equal(recommendations[0].recommendedUnits, 0);
+  assert.equal(recommendations[0].status, 'inactive_product');
+});
+
 test('procurement unit constraints must be whole numbers', () => {
   assert.throws(() => recommendProcurement([
     { productId: 'rice', forecastUnits: 8, status: 'forecast' }
