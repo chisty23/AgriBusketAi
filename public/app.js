@@ -654,25 +654,33 @@ async function handleProfileUpdate(event) {
 
   const alertBox = document.getElementById('edit-form-alert');
   const saveBtn = document.getElementById('save-profile-btn');
+  const isCustomer = (currentUser?.role || 'customer') === 'customer';
 
-  // Harvest form data
   const payload = {
     full_name: document.getElementById('edit-name')?.value.trim() || '',
     email: document.getElementById('edit-email')?.value.trim() || '',
-    phone: document.getElementById('edit-phone')?.value.trim() || '',
-    subscription_plan: document.getElementById('edit-plan')?.value || '',
-    delivery_schedule: document.getElementById('edit-schedule')?.value || 'Weekly',
-    delivery_address: document.getElementById('edit-address')?.value.trim() || '',
-    delivery_area: document.getElementById('edit-area')?.value || 'Mirpur 10'
+    phone: document.getElementById('edit-phone')?.value.trim() || ''
   };
+
+  if (isCustomer) {
+    payload.subscription_plan = document.getElementById('edit-plan')?.value || '';
+    payload.delivery_schedule = document.getElementById('edit-schedule')?.value || 'Weekly';
+    payload.delivery_address = document.getElementById('edit-address')?.value.trim() || '';
+    payload.delivery_area = document.getElementById('edit-area')?.value || 'Mirpur 10';
+  }
 
   const passwordVal = document.getElementById('edit-password')?.value;
   if (passwordVal && passwordVal.trim()) {
     payload.password = passwordVal.trim();
   }
 
-  // 1. Client-side input validation
-  const validationError = validateProfileForm(payload);
+  const validationError = isCustomer
+    ? validateProfileForm(payload)
+    : (!payload.full_name ? 'Name cannot be empty.'
+      : !validateEmail(payload.email) ? 'Please provide a valid email address.'
+        : !payload.phone ? 'Phone number cannot be empty.'
+          : payload.password && payload.password.length < 8 ? 'Password must be at least 8 characters long.' : null);
+
   if (validationError) {
     if (alertBox) {
       alertBox.className = 'form-alert error';
@@ -689,22 +697,15 @@ async function handleProfileUpdate(event) {
   }
 
   try {
-    // 2. REST API Request (PUT /api/profile/:id)
     const updated = await updateSubscriberProfile(currentUser.id, payload);
-
-    // 3. Immediate DOM Update without full page reload
     injectProfileIntoDOM(updated);
     updateHeaderDOM();
 
     if (alertBox) {
       alertBox.className = 'form-alert success';
-      alertBox.textContent = 'Profile and subscription updated successfully.';
+      alertBox.textContent = 'Profile updated successfully.';
       alertBox.style.display = 'block';
-      setTimeout(() => {
-        if (alertBox) alertBox.style.display = 'none';
-      }, 3500);
     }
-
     notify('Profile updated successfully.');
   } catch (err) {
     console.error('Update error:', err);
@@ -727,7 +728,6 @@ function handleLogout() {
   currentUser = null;
   isLoggedIn = false;
   basket = {};
-  orderIdempotencyKey = null;
   orderIdempotencyKey = null;
   lastOrder = null;
   userEarlierOrders = [];
@@ -1878,7 +1878,7 @@ function renderCourierProfileView() {
 
           <div class="review-block">
             <div class="small-label">Delivery areas</div>
-            <strong>Shown from active delivery stops; individual courier assignments are not configured.</strong>
+            <strong>Only delivery stops assigned to your courier account appear in this workspace.</strong>
           </div>
 
           <div class="review-block">
