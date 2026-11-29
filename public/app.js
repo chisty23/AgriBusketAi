@@ -2351,6 +2351,16 @@ function editProduct(id) {
             <input id="product-edit-stock" class="form-input" type="number" min="0" max="9007199254740991" step="1" value="${product.stockQuantity === undefined ? '' : escapeHtml(product.stockQuantity)}" placeholder="Leave blank to keep current count" />
             <p class="footnote">Only enter a number after checking the physical stock. Leave blank to keep the existing count, including an unverified count.</p>
           </div>
+          <div class="form-group">
+            <label class="form-label" for="product-edit-status">Availability label</label>
+            <select id="product-edit-status" class="form-input">
+              <option value="">Keep current label</option>
+              <option value="In stock">In stock</option>
+              <option value="Low stock">Low stock</option>
+              <option value="Unavailable">Unavailable</option>
+            </select>
+            <p class="footnote">Zero quantity is always marked Unavailable. Use Low stock when the physical count is close to the store's reorder point.</p>
+          </div>
           <div style="display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:18px">
             <button type="button" class="outline" onclick="closeProductEdit()">Cancel</button>
             <button type="submit" class="primary">Save product</button>
@@ -2373,8 +2383,10 @@ async function saveProductEdit(event, id) {
   const detail = document.getElementById('product-edit-detail')?.value.trim() || '';
   const price = Number(document.getElementById('product-edit-price')?.value);
   const stockValue = document.getElementById('product-edit-stock')?.value.trim() || '';
+  const stockStatus = document.getElementById('product-edit-status')?.value || '';
   const update = { name, category, detail, price };
   if (stockValue !== '') update.stockQuantity = Number(stockValue);
+  if (stockStatus) update.stock = stockStatus;
   if (!name || name.length > 100 || !category || category.length > 60 || detail.length > 160
       || !Number.isFinite(price) || price <= 0 || price > 10000000
       || (update.stockQuantity !== undefined && (!Number.isSafeInteger(update.stockQuantity) || update.stockQuantity < 0))) {
