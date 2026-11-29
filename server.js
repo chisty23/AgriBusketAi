@@ -1011,7 +1011,9 @@ app.put('/api/deliveries/:id', requireAuth, requireRole('delivery'), asyncRoute(
     transaction.update(deliveryRef, { status, outcomeNote: outcomeNote.trim(), updatedAt: FieldValue.serverTimestamp() });
     transaction.update(orderRef, {
       status,
-      ...(status === 'Failed' ? { outcomeNote: outcomeNote.trim() } : { outcomeNote: FieldValue.delete() }),
+      ...(deliveryOutcomeNote(status, outcomeNote) !== null
+        ? { outcomeNote: deliveryOutcomeNote(status, outcomeNote) }
+        : { outcomeNote: FieldValue.delete() }),
       updatedAt: FieldValue.serverTimestamp()
     });
   });
