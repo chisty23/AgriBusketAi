@@ -446,19 +446,39 @@ app.put('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
   if (input.delivery_area !== undefined && !allowedDeliveryAreas.has(update.delivery_area)) {
     return fail(res, 400, 'Select a supported delivery area.');
   }
+  const authUpdates = {};
   if (input.email !== undefined) {
     if (!validEmail(input.email)) return fail(res, 400, 'A valid email address is required.');
-    await auth.updateUser(req.auth.uid, { email: input.email.trim() });
+    authUpdates.email = input.email.trim();
     update.email = input.email.trim();
   }
   if (input.password !== undefined) {
     if (typeof input.password !== 'string' || input.password.length < 8 || input.password.length > 128) {
       return fail(res, 400, 'Password must be between 8 and 128 characters long.');
     }
-    await auth.updateUser(req.auth.uid, { password: input.password });
+    authUpdates.password = input.password;
   }
+  const originalProfile = existing.data();
   update.updatedAt = FieldValue.serverTimestamp();
   await profileRef.update(update);
+  if (Object.keys(authUpdates).length) {
+    try {
+      await auth.updateUser(req.auth.uid, authUpdates);
+    } catch (error) {
+      const rollback = {};
+      for (const field of Object.keys(update)) {
+        if (field === 'updatedAt') continue;
+        rollback[field] = Object.prototype.hasOwnProperty.call(originalProfile, field)
+          ? originalProfile[field]
+          : FieldValue.delete();
+      }
+      rollback.updatedAt = originalProfile.updatedAt || FieldValue.delete();
+      await profileRef.update(rollback).catch(rollbackError => {
+        console.error('Profile rollback after Firebase Auth update failure failed:', rollbackError.code || rollbackError.name);
+      });
+      throw error;
+    }
+  }
   const updated = await getUserProfile(req.auth.uid);
   return res.json({ success: true, user: safeUser(req.auth.uid, updated) });
 }));
