@@ -101,6 +101,14 @@ test('inactive and non-delivery accounts cannot receive courier assignments', ()
 
 const { resolveProductStockUpdate } = require('../src/services/productStock');
 
+test('order item aggregation trims product identifiers before stock lookup', () => {
+  const { aggregateOrderItems } = require('../src/services/orders');
+  assert.deepEqual(
+    [...aggregateOrderItems([{ productId: ' rice ', quantity: 1 }, { id: 'rice', quantity: 2 }])],
+    [['rice', 3]]
+  );
+});
+
 test('order items reject oversized product identifiers', () => {
   assert.equal(validOrderItems([{ productId: 'x'.repeat(129), quantity: 1 }]), false);
   assert.equal(validOrderItems([{ productId: 'valid-id', quantity: 1 }]), true);
