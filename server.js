@@ -935,6 +935,9 @@ app.post('/api/deliveries/:id/retry', requireAuth, requireRole('operations'), as
 }));
 
 app.get('/api/deliveries', requireAuth, requireRole('operations', 'delivery'), asyncRoute(async (req, res) => {
+  if (req.role === 'delivery' && !isActiveCourierProfile(await getUserProfile(req.auth.uid))) {
+    return fail(res, 403, 'Your courier profile is inactive. Contact Operations.');
+  }
   const deliveries = req.role === 'delivery'
     ? await listDocuments(collections.deliveries, ref => ref.where('assignedCourierUid', '==', req.auth.uid).limit(1000))
     : await listDocuments(collections.deliveries, ref => ref.limit(1000));
@@ -945,6 +948,9 @@ app.get('/api/deliveries', requireAuth, requireRole('operations', 'delivery'), a
 }));
 
 app.put('/api/deliveries/:id', requireAuth, requireRole('delivery'), asyncRoute(async (req, res) => {
+  if (!isActiveCourierProfile(await getUserProfile(req.auth.uid))) {
+    return fail(res, 403, 'Your courier profile is inactive. Contact Operations.');
+  }
   const { status, outcome_note: outcomeNote = '' } = req.body || {};
   if (!['Delivered', 'Failed'].includes(status) || typeof outcomeNote !== 'string'
       || outcomeNote.length > 255 || (status === 'Failed' && !outcomeNote.trim())) {
