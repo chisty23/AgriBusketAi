@@ -4,6 +4,7 @@ const { calculateOrderItems, validOrderItems } = require('../src/services/orders
 const { isAssignedCourier, isActiveCourierProfile, validateDeliveryAssignment, validateDeliveryCompletion, deliveryOutcomeNote } = require('../src/services/deliveryAccess');
 const { canDeleteAccount } = require('../src/services/accountDeletion');
 const { isAuthorizedProfile } = require('../src/services/profileAccess');
+const { periodSales } = require('../src/services/sales');
 
 test('orders reject products without a verified stock quantity', () => {
   const products = new Map([['rice', { name: 'Rice', price: 100 }]]);
@@ -118,4 +119,19 @@ test('product stock labels cannot claim availability when numeric stock is zero'
   assert.deepEqual(resolveProductStockUpdate({ stockQuantity: 0, stock: 'Unavailable' }, undefined, 5), { stockQuantity: 5, stock: 'In stock' });
   assert.deepEqual(resolveProductStockUpdate({ stockQuantity: 8, stock: 'In stock' }, undefined, 0), { stockQuantity: 0, stock: 'Unavailable' });
   assert.deepEqual(resolveProductStockUpdate({ stockQuantity: 8, stock: 'In stock' }, 'Unavailable'), { stock: 'Unavailable' });
+});
+
+
+test('sales reports include Firestore Timestamp values in the selected period', () => {
+  const now = new Date('2026-11-29T12:00:00.000Z');
+  const recent = new Date('2026-11-20T12:00:00.000Z');
+  const old = new Date('2026-10-01T12:00:00.000Z');
+  const timestamp = date => ({ toDate: () => date });
+  const result = periodSales([
+    { status: 'Delivered', createdAt: timestamp(recent), totalAmount: 120 },
+    { status: 'Delivered', createdAt: recent.toISOString(), totalAmount: 80 },
+    { status: 'Delivered', createdAt: timestamp(old), totalAmount: 900 },
+    { status: 'Failed', createdAt: timestamp(recent), totalAmount: 500 }
+  ], 28, now);
+  assert.deepEqual(result, { days: 28, orders: 2, revenue: 200 });
 });
