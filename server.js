@@ -26,6 +26,8 @@ const app = express();
 const port = Number(process.env.PORT) || 3000;
 const allowedOrigins = new Set((process.env.CORS_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000')
   .split(',').map(origin => origin.trim()).filter(Boolean));
+const allowedDeliveryAreas = new Set(['Mirpur 10', 'Mirpur 11', 'Dhanmondi', 'Gulshan', 'Uttara']);
+
 const statusTransitions = {
   Received: new Set(['Confirmed', 'Cancelled']),
   Confirmed: new Set(['Preparing', 'Cancelled']),
@@ -343,6 +345,12 @@ app.post('/api/profile', rateLimit({
       || typeof input.delivery_address !== 'string' || !input.delivery_address.trim() || input.delivery_address.trim().length > 500) {
     return fail(res, 400, 'Name, valid email, phone, delivery address, and a password of at least 8 characters are required.');
   }
+  if (input.delivery_schedule !== undefined && !['Weekly', 'Bi-weekly', 'Monthly'].includes(input.delivery_schedule)) {
+    return fail(res, 400, 'Delivery schedule must be Weekly, Bi-weekly, or Monthly.');
+  }
+  if (input.delivery_area !== undefined && !allowedDeliveryAreas.has(input.delivery_area)) {
+    return fail(res, 400, 'Select a supported delivery area.');
+  }
 
   const identity = await signUp(input.email.trim(), input.password);
   const uid = identity.localId;
@@ -427,6 +435,9 @@ app.put('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
       return fail(res, 400, 'Delivery schedule must be Weekly, Bi-weekly, or Monthly.');
     }
     update.delivery_schedule = input.delivery_schedule;
+  }
+  if (input.delivery_area !== undefined && !allowedDeliveryAreas.has(update.delivery_area)) {
+    return fail(res, 400, 'Select a supported delivery area.');
   }
   if (input.email !== undefined) {
     if (!validEmail(input.email)) return fail(res, 400, 'A valid email address is required.');
