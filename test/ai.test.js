@@ -177,6 +177,7 @@ test('basket recommendations stay within budget and delivery grouping uses area 
 test('assistant local intent classifier recognizes Bangla and English topics', () => {
   assert.equal(localIntent('এই সপ্তাহে কত টাকার পণ্য বিক্রি হয়েছে?'), 'sales_summary');
   assert.equal(localIntent('Which products have high demand?'), 'top_products');
+  assert.equal(localIntent('What is the demand forecast for rice?'), 'demand_forecast');
   assert.equal(localIntent('আগামী সপ্তাহে কত কেজি আলু কিনতে হবে?'), 'procurement');
 });
 
