@@ -993,7 +993,7 @@ function productCard(p) {
           <span>${q}</span>
           <button aria-label="Increase ${escapeHtml(p.name)}" onclick="changeQty('${p.id}',1)" ${none || q >= p.stockQuantity ? 'disabled' : ''}>+</button>
         </div>
-        <button class="primary" ${none ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : q ? 'Add more' : 'Add'}</button>
+        <button class="primary" ${none || q >= p.stockQuantity ? 'disabled' : ''} onclick="addItem('${p.id}')">${none ? (verifiedStock ? 'Unavailable' : 'Stock check needed') : q >= p.stockQuantity ? 'Max stock' : q ? 'Add more' : 'Add'}</button>
       </div>
     </article>
   `;
