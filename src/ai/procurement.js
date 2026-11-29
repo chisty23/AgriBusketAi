@@ -13,6 +13,16 @@ function recommendProcurement(forecasts, products, constraints) {
     const minimumOrder = Number(productConstraints.minimumOrder ?? options.minimumOrder ?? 0);
     const maximumOrder = Number(productConstraints.maximumOrder ?? options.maximumOrder ?? Number.MAX_SAFE_INTEGER);
 
+    if (product && product.active === false) {
+      return {
+        productId: forecast.productId,
+        forecastUnits: forecast.forecastUnits,
+        stockUnits: stock,
+        recommendedUnits: 0,
+        status: 'inactive_product'
+      };
+    }
+
     if (![safetyStock, packSize, minimumOrder, maximumOrder].every(Number.isSafeInteger)
         || safetyStock < 0 || packSize < 1 || minimumOrder < 0 || maximumOrder < minimumOrder) {
       throw new TypeError(`Invalid procurement constraints for product "${forecast.productId}".`);
