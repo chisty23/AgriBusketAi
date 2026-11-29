@@ -30,7 +30,8 @@ const statusTransitions = {
   Received: new Set(['Confirmed', 'Cancelled']),
   Confirmed: new Set(['Preparing', 'Cancelled']),
   Preparing: new Set(['Dispatched', 'Cancelled']),
-  Dispatched: new Set(['Delivered', 'Failed']),
+  // Only the assigned courier can confirm a delivery outcome.
+  Dispatched: new Set(),
   Delivered: new Set(),
   Failed: new Set(),
   Cancelled: new Set()
