@@ -733,7 +733,7 @@ app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncR
         transaction.update(productSnapshot.ref, { ...item.update, updatedAt: FieldValue.serverTimestamp() });
       }
     }
-    transaction.update(orderRef, { status, updatedAt: FieldValue.serverTimestamp() });
+    transaction.update(orderRef, { status, outcomeNote: outcomeNote.trim(), updatedAt: FieldValue.serverTimestamp() });
     if (deliverySnapshot && deliverySnapshot.exists) {
       transaction.update(deliverySnapshot.ref, {
         status: status === 'Dispatched' ? 'Dispatched' : 'Cancelled',
