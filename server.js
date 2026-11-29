@@ -35,10 +35,19 @@ const statusTransitions = {
 const assistantRateLimit = new Map();
 
 app.set('trust proxy', 1);
+app.use((req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('X-Frame-Options', 'DENY');
+  res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
+  if (req.secure) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
 app.use(cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.has(origin)) return callback(null, true);
-    return callback(new Error('Origin is not allowed by CORS.'));
+    return callback(null, false);
   }
 }));
 app.use(express.json({ limit: '1mb' }));
@@ -62,6 +71,31 @@ function fail(res, status, message) {
 
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+}
+
+const requestBuckets = new Map();
+
+function rateLimit({ limit, windowMs, message }) {
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = `${req.ip || 'unknown'}:${req.baseUrl}${req.path}`;
+    let bucket = requestBuckets.get(key);
+    if (!bucket || now >= bucket.resetAt) {
+      bucket = { count: 0, resetAt: now + windowMs };
+      requestBuckets.set(key, bucket);
+    }
+    if (bucket.count >= limit) {
+      res.set('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
+      return fail(res, 429, message);
+    }
+    bucket.count += 1;
+    if (requestBuckets.size > 10000) {
+      for (const [entryKey, entry] of requestBuckets) {
+        if (now >= entry.resetAt) requestBuckets.delete(entryKey);
+      }
+    }
+    return next();
+  };
 }
 
 function validEmail(value) {
@@ -102,7 +136,8 @@ function validProduct(input) {
     && typeof input.name === 'string' && input.name.trim().length > 0
     && typeof input.category === 'string' && input.category.trim().length > 0
     && typeof input.detail === 'string'
-    && Number.isFinite(Number(input.price)) && Number(input.price) > 0;
+    && Number.isFinite(Number(input.price)) && Number(input.price) > 0
+    && Number.isSafeInteger(input.stockQuantity) && input.stockQuantity >= 0;
 }
 
 function safeUser(uid, profile) {
@@ -238,6 +273,10 @@ function assistantAnswer(intent, data, bangla) {
     : 'Ask about sales, product demand, procurement, inventory risk, or delivery groups.';
 }
 
+app.get('/healthz', (req, res) => {
+  return res.status(200).json({ success: true, service: 'agribasket-api' });
+});
+
 app.get('/api/health', asyncRoute(async (req, res) => {
   try {
     await db.collection(collections.products).limit(1).get();
@@ -248,7 +287,11 @@ app.get('/api/health', asyncRoute(async (req, res) => {
   }
 }));
 
-app.post('/api/login', asyncRoute(async (req, res) => {
+app.post('/api/login', rateLimit({
+  limit: 10,
+  windowMs: 15 * 60 * 1000,
+  message: 'Too many login attempts. Wait 15 minutes and try again.'
+}), asyncRoute(async (req, res) => {
   const { email, password } = req.body || {};
   if (!validEmail(email) || typeof password !== 'string' || password.length === 0) {
     return fail(res, 400, 'A valid email and password are required.');
@@ -271,7 +314,11 @@ app.post('/api/auth/refresh', asyncRoute(async (req, res) => {
   return res.json({ success: true, idToken: identity.idToken, refreshToken: identity.refreshToken, uid: identity.uid });
 }));
 
-app.post('/api/profile', asyncRoute(async (req, res) => {
+app.post('/api/profile', rateLimit({
+  limit: 5,
+  windowMs: 60 * 60 * 1000,
+  message: 'Too many registration attempts. Try again later.'
+}), asyncRoute(async (req, res) => {
   const input = req.body || {};
   if (!validEmail(input.email) || typeof input.password !== 'string' || input.password.length < 8
       || typeof input.full_name !== 'string' || !input.full_name.trim()
@@ -382,7 +429,9 @@ app.post('/api/products', requireAuth, requireRole('operations'), asyncRoute(asy
     category: req.body.category.trim(),
     detail: req.body.detail.trim(),
     price: Number(req.body.price),
-    stock: 'In stock',
+    stockQuantity: req.body.stockQuantity,
+    stock: req.body.stockQuantity === 0 ? 'Unavailable' : 'In stock',
+    active: true,
     emoji: typeof req.body.emoji === 'string' ? req.body.emoji : '🧺',
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp()
@@ -492,6 +541,8 @@ app.post('/api/orders', requireAuth, requireRole('customer'), asyncRoute(async (
       address: data.deliveryAddress,
       itemsSummary: `${orderItems.reduce((sum, item) => sum + item.quantity, 0)} items`,
       status: 'Queued',
+      assignedCourierUid: null,
+      assignedCourierName: null,
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now()
     });
@@ -545,6 +596,11 @@ app.put('/api/orders/:id/status', requireAuth, requireRole('operations'), asyncR
     let deliverySnapshot = null;
     if (status === 'Dispatched' || status === 'Cancelled') {
       deliverySnapshot = await transaction.get(db.collection(collections.deliveries).doc(req.params.id));
+    }
+    if (status === 'Dispatched'
+        && (!deliverySnapshot || !deliverySnapshot.exists || !deliverySnapshot.data().assignedCourierUid)) {
+      invalidTransition = true;
+      return;
     }
     let stockSnapshots = [];
     if (status === 'Cancelled') {
@@ -660,8 +716,59 @@ app.post('/api/procurement/receipt', requireAuth, requireRole('operations'), asy
   return res.status(201).json({ success: true, receiptId: receiptRef.id });
 }));
 
+app.get('/api/staff/delivery', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const staff = await listDocuments(collections.users, ref => ref.where('role', '==', 'delivery').limit(100));
+  return res.json({
+    success: true,
+    data: staff.map(user => ({ id: user.id, full_name: user.full_name || '', email: user.email || '' }))
+  });
+}));
+
+app.put('/api/deliveries/:id/assignment', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
+  const courierUid = req.body && req.body.courierUid;
+  if (typeof courierUid !== 'string' || !courierUid.trim()) {
+    return fail(res, 400, 'A delivery courier account is required.');
+  }
+  const courierProfile = await getUserProfile(courierUid.trim());
+  let courierAccount;
+  try {
+    courierAccount = await auth.getUser(courierUid.trim());
+  } catch {
+    return fail(res, 404, 'Courier account was not found.');
+  }
+  if (!courierProfile || courierProfile.role !== 'delivery' || courierAccount.customClaims?.role !== 'delivery') {
+    return fail(res, 400, 'The selected account is not an active delivery-role account.');
+  }
+
+  const ref = db.collection(collections.deliveries).doc(req.params.id);
+  let failure = null;
+  await db.runTransaction(async transaction => {
+    failure = null;
+    const snapshot = await transaction.get(ref);
+    if (!snapshot.exists) {
+      failure = { status: 404, message: 'Delivery not found.' };
+      return;
+    }
+    if (snapshot.data().status !== 'Queued') {
+      failure = { status: 409, message: 'A courier can only be assigned before dispatch.' };
+      return;
+    }
+    transaction.update(ref, {
+      assignedCourierUid: courierUid.trim(),
+      assignedCourierName: courierProfile.full_name || courierAccount.displayName || courierAccount.email,
+      assignedAt: FieldValue.serverTimestamp(),
+      assignedBy: req.auth.uid,
+      updatedAt: FieldValue.serverTimestamp()
+    });
+  });
+  if (failure) return fail(res, failure.status, failure.message);
+  return res.json({ success: true, assignedCourierUid: courierUid.trim() });
+}));
+
 app.get('/api/deliveries', requireAuth, requireRole('operations', 'delivery'), asyncRoute(async (req, res) => {
-  const deliveries = await listDocuments(collections.deliveries, ref => ref.orderBy('clusterRoute').limit(1000));
+  const deliveries = req.role === 'delivery'
+    ? await listDocuments(collections.deliveries, ref => ref.where('assignedCourierUid', '==', req.auth.uid).limit(1000))
+    : await listDocuments(collections.deliveries, ref => ref.orderBy('clusterRoute').limit(1000));
   return res.json({ success: true, data: clean(deliveries) });
 }));
 
@@ -679,6 +786,11 @@ app.put('/api/deliveries/:id', requireAuth, requireRole('delivery'), asyncRoute(
     if (!deliverySnapshot.exists) {
       const error = new Error('Delivery not found.');
       error.status = 404;
+      throw error;
+    }
+    if (deliverySnapshot.data().assignedCourierUid !== req.auth.uid) {
+      const error = new Error('This delivery is not assigned to your account.');
+      error.status = 403;
       throw error;
     }
     if (deliverySnapshot.data().status !== 'Dispatched') {
