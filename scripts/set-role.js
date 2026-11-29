@@ -13,8 +13,19 @@ async function setRole() {
   const profile = await profileRef.get();
   if (!profile.exists) throw new Error('No Firestore profile exists for this Firebase Auth user.');
 
-  await auth.setCustomUserClaims(user.uid, { ...user.customClaims, role });
+  const previousRole = profile.data().role;
   await profileRef.set({ role, updatedAt: new Date() }, { merge: true });
+  try {
+    await auth.setCustomUserClaims(user.uid, { ...user.customClaims, role });
+  } catch (error) {
+    await profileRef.set({
+      ...(previousRole === undefined ? { role: require('firebase-admin/firestore').FieldValue.delete() } : { role: previousRole }),
+      updatedAt: new Date()
+    }, { merge: true }).catch(rollbackError => {
+      console.error('Role profile rollback failed:', rollbackError.code || rollbackError.name);
+    });
+    throw error;
+  }
   await auth.revokeRefreshTokens(user.uid);
   console.log(`Assigned role "${role}" to Firebase Auth user ${user.uid}; existing sessions were revoked.`);
 }
