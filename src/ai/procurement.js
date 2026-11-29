@@ -51,7 +51,7 @@ function recommendProcurement(forecasts, products, constraints) {
       forecastUnits: forecast.forecastUnits,
       stockUnits: stock,
       recommendedUnits,
-      status: 'requires_administrator_approval'
+      status: need === 0 ? 'stock_sufficient' : 'requires_administrator_approval'
     };
   });
 }
