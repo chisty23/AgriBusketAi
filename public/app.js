@@ -94,7 +94,17 @@ async function apiFetch(url, options = {}, retry = true) {
     return apiFetch(url, options, false);
   } catch (error) {
     refreshRequest = null;
-    clearAuthSession();
+    if (isLoggedIn || currentUser) {
+      clearAuthSession();
+      currentUser = null;
+      isLoggedIn = false;
+      role = 'guest';
+      authMode = 'login';
+      showPage('account');
+      notify('Your session expired. Please sign in again.');
+    } else {
+      clearAuthSession();
+    }
     return response;
   }
 }
