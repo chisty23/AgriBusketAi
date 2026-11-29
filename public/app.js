@@ -423,8 +423,6 @@ function populateEditFormInputs(user) {
   const areaInput = document.getElementById('edit-area');
   if (areaInput) areaInput.value = user.delivery_area || 'Mirpur 10';
 
-  const nextDeliveryInput = document.getElementById('edit-next-delivery');
-  if (nextDeliveryInput) nextDeliveryInput.value = user.next_delivery_date || 'Not scheduled';
 }
 
 // ----------------------------------------------------------------------------
@@ -635,8 +633,7 @@ async function handleProfileUpdate(event) {
     subscription_plan: document.getElementById('edit-plan')?.value || '',
     delivery_schedule: document.getElementById('edit-schedule')?.value || 'Weekly',
     delivery_address: document.getElementById('edit-address')?.value.trim() || '',
-    delivery_area: document.getElementById('edit-area')?.value || 'Mirpur 10',
-    next_delivery_date: document.getElementById('edit-next-delivery')?.value.trim() || ''
+    delivery_area: document.getElementById('edit-area')?.value || 'Mirpur 10'
   };
 
   const passwordVal = document.getElementById('edit-password')?.value;
@@ -1594,17 +1591,11 @@ function renderSubscriberProfileView() {
               <input type="text" id="edit-address" class="form-input" value="${escapeHtml(currentUser.delivery_address)}" required />
             </div>
 
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label" for="edit-next-delivery">Next Scheduled Delivery Date</label>
-                <input type="text" id="edit-next-delivery" class="form-input" value="${escapeHtml(currentUser.next_delivery_date)}" />
-              </div>
-
-              <div class="form-group">
-                <label class="form-label" for="edit-password">New Password (optional)</label>
-                <input type="password" id="edit-password" class="form-input" placeholder="Leave blank to keep current" />
-              </div>
+            <div class="form-group">
+              <label class="form-label" for="edit-password">New Password (optional)</label>
+              <input type="password" id="edit-password" class="form-input" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Leave blank to keep current" />
             </div>
+            <p class="footnote">Delivery dates and cutoff times are managed by the store and are not available yet.</p>
 
             <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
               <button type="submit" id="save-profile-btn" class="primary">Save Changes to Database</button>
