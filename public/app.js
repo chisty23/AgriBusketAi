@@ -2495,6 +2495,12 @@ function renderProcurement() {
               actionHtml = `<span class="tag ok" style="font-size:10px">Dispatched to Fleet</span>`;
             } else if (o.status === 'Delivered') {
               actionHtml = `<span class="tag ok" style="font-size:10px">Delivered</span>`;
+            } else if (o.status === 'Failed') {
+              actionHtml = `
+                <div style="display:grid;gap:5px;min-width:190px">
+                  <span class="detail">Retry delivery, or close only after returned goods are checked.</span>
+                  <button class="outline" style="font-size:10px;padding:4px 8px" onclick="updateOrderStatus('${escapeHtml(o.id)}','Cancelled')">Close after stock return</button>
+                </div>`;
             } else {
               actionHtml = `<span class="tag" style="font-size:10px">${escapeHtml(o.status)}</span>`;
             }
