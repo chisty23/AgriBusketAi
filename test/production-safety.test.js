@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { calculateOrderItems } = require('../src/services/orders');
-const { isAssignedCourier } = require('../src/services/deliveryAccess');
+const { isAssignedCourier, isActiveCourierProfile } = require('../src/services/deliveryAccess');
 const { canDeleteAccount } = require('../src/services/accountDeletion');
 
 test('orders reject products without a verified stock quantity', () => {
@@ -44,4 +44,13 @@ test('account deletion is blocked while any order or delivery is active', () => 
   assert.equal(canDeleteAccount([{ status: 'Preparing' }], []), false);
   assert.equal(canDeleteAccount([{ status: 'Delivered' }], [{ status: 'Dispatched' }]), false);
   assert.equal(canDeleteAccount([], []), true);
+});
+
+test('inactive and non-delivery accounts cannot receive courier assignments', () => {
+  assert.equal(isActiveCourierProfile({ role: 'delivery', status: 'active' }), true);
+  assert.equal(isActiveCourierProfile({ role: 'delivery' }), true);
+  assert.equal(isActiveCourierProfile({ role: 'delivery', status: 'disabled' }), false);
+  assert.equal(isActiveCourierProfile({ role: 'delivery', status: 'Deletion pending' }), false);
+  assert.equal(isActiveCourierProfile({ role: 'customer', status: 'active' }), false);
+  assert.equal(isActiveCourierProfile(null), false);
 });
