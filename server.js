@@ -100,7 +100,8 @@ function rateLimit({ limit, windowMs, message }) {
 }
 
 function validEmail(value) {
-  return typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+  return typeof value === 'string' && value.length <= 254
+    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
 function requireAuth(req, res, next) {
@@ -134,10 +135,10 @@ async function getProducts() {
 
 function validProduct(input) {
   return input && typeof input === 'object'
-    && typeof input.name === 'string' && input.name.trim().length > 0
-    && typeof input.category === 'string' && input.category.trim().length > 0
-    && typeof input.detail === 'string'
-    && Number.isFinite(Number(input.price)) && Number(input.price) > 0
+    && typeof input.name === 'string' && input.name.trim().length > 0 && input.name.trim().length <= 100
+    && typeof input.category === 'string' && input.category.trim().length > 0 && input.category.trim().length <= 60
+    && typeof input.detail === 'string' && input.detail.trim().length <= 160
+    && Number.isFinite(Number(input.price)) && Number(input.price) > 0 && Number(input.price) <= 10000000
     && Number.isSafeInteger(input.stockQuantity) && input.stockQuantity >= 0;
 }
 
@@ -301,7 +302,7 @@ app.post('/api/login', rateLimit({
   message: 'Too many login attempts. Wait 15 minutes and try again.'
 }), asyncRoute(async (req, res) => {
   const { email, password } = req.body || {};
-  if (!validEmail(email) || typeof password !== 'string' || password.length === 0) {
+  if (!validEmail(email) || typeof password !== 'string' || password.length === 0 || password.length > 128) {
     return fail(res, 400, 'A valid email and password are required.');
   }
   const identity = await signIn(email.trim(), password);
@@ -332,10 +333,10 @@ app.post('/api/profile', rateLimit({
   message: 'Too many registration attempts. Try again later.'
 }), asyncRoute(async (req, res) => {
   const input = req.body || {};
-  if (!validEmail(input.email) || typeof input.password !== 'string' || input.password.length < 8
-      || typeof input.full_name !== 'string' || !input.full_name.trim()
-      || typeof input.phone !== 'string' || !input.phone.trim()
-      || typeof input.delivery_address !== 'string' || !input.delivery_address.trim()) {
+  if (!validEmail(input.email) || typeof input.password !== 'string' || input.password.length < 8 || input.password.length > 128
+      || typeof input.full_name !== 'string' || !input.full_name.trim() || input.full_name.trim().length > 100
+      || typeof input.phone !== 'string' || !input.phone.trim() || input.phone.trim().length > 30
+      || typeof input.delivery_address !== 'string' || !input.delivery_address.trim() || input.delivery_address.trim().length > 500) {
     return fail(res, 400, 'Name, valid email, phone, delivery address, and a password of at least 8 characters are required.');
   }
 
@@ -456,10 +457,12 @@ app.post('/api/products', requireAuth, requireRole('operations'), asyncRoute(asy
 
 app.put('/api/products/:id', requireAuth, requireRole('operations'), asyncRoute(async (req, res) => {
   const update = {};
-  for (const field of ['name', 'category', 'detail', 'emoji', 'stock']) {
+  const fieldLimits = { name: 100, category: 60, detail: 160, emoji: 16, stock: 20 };
+  for (const field of Object.keys(fieldLimits)) {
     if (req.body[field] !== undefined) {
-      if (typeof req.body[field] !== 'string' || (field !== 'detail' && !req.body[field].trim())) {
-        return fail(res, 400, `${field} must be a non-empty string.`);
+      if (typeof req.body[field] !== 'string' || (field !== 'detail' && !req.body[field].trim())
+          || req.body[field].trim().length > fieldLimits[field]) {
+        return fail(res, 400, `${field} must be a valid string of at most ${fieldLimits[field]} characters.`);
       }
       update[field] = req.body[field].trim();
     }
