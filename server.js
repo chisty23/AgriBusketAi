@@ -405,11 +405,26 @@ app.put('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
   if (!existing.exists) return fail(res, 404, 'Profile not found.');
   const input = req.body || {};
   const update = {};
-  for (const field of ['full_name', 'phone', 'subscription_plan', 'delivery_schedule', 'delivery_address', 'delivery_area', 'next_delivery_date']) {
+  const fieldLimits = {
+    full_name: 100,
+    phone: 30,
+    subscription_plan: 100,
+    delivery_address: 500,
+    delivery_area: 80
+  };
+  for (const [field, maxLength] of Object.entries(fieldLimits)) {
     if (input[field] !== undefined) {
-      if (typeof input[field] !== 'string' || !input[field].trim()) return fail(res, 400, `${field} must be a non-empty string.`);
+      if (typeof input[field] !== 'string' || !input[field].trim() || input[field].trim().length > maxLength) {
+        return fail(res, 400, `${field} must be a non-empty string of at most ${maxLength} characters.`);
+      }
       update[field] = input[field].trim();
     }
+  }
+  if (input.delivery_schedule !== undefined) {
+    if (!['Weekly', 'Bi-weekly', 'Monthly'].includes(input.delivery_schedule)) {
+      return fail(res, 400, 'Delivery schedule must be Weekly, Bi-weekly, or Monthly.');
+    }
+    update.delivery_schedule = input.delivery_schedule;
   }
   if (input.email !== undefined) {
     if (!validEmail(input.email)) return fail(res, 400, 'A valid email address is required.');
@@ -417,7 +432,9 @@ app.put('/api/profile/:id', requireAuth, asyncRoute(async (req, res) => {
     update.email = input.email.trim();
   }
   if (input.password !== undefined) {
-    if (typeof input.password !== 'string' || input.password.length < 8) return fail(res, 400, 'Password must be at least 8 characters long.');
+    if (typeof input.password !== 'string' || input.password.length < 8 || input.password.length > 128) {
+      return fail(res, 400, 'Password must be between 8 and 128 characters long.');
+    }
     await auth.updateUser(req.auth.uid, { password: input.password });
   }
   update.updatedAt = FieldValue.serverTimestamp();
