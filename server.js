@@ -9,6 +9,7 @@ const { restockedProduct, stockAfterReceipt, stockRestorationUpdates } = require
 const { isActiveCourierProfile, validateDeliveryCompletion, failedDeliveryRetryUpdates } = require('./src/services/deliveryAccess');
 const { resolveProductStockUpdate } = require('./src/services/productStock');
 const { canDeleteAccount } = require('./src/services/accountDeletion');
+const { isAuthorizedProfile } = require('./src/services/profileAccess');
 const {
   aggregateOrderItems,
   calculateOrderItems,
@@ -116,9 +117,15 @@ function requireAuth(req, res, next) {
   if (!match) return fail(res, 401, 'Authentication is required.');
 
   auth.verifyIdToken(match[1], true).then(decoded => {
-    req.auth = decoded;
-    req.role = ['operations', 'delivery'].includes(decoded.role) ? decoded.role : 'customer';
-    next();
+    getUserProfile(decoded.uid).then(profile => {
+      if (!profile) return fail(res, 403, 'Account profile is not configured. Contact an administrator.');
+      if (!isAuthorizedProfile(profile, decoded.role)) {
+        return fail(res, 403, 'This account is inactive or its assigned role has changed. Sign in again or contact an administrator.');
+      }
+      req.auth = decoded;
+      req.role = ['operations', 'delivery'].includes(decoded.role) ? decoded.role : 'customer';
+      next();
+    }).catch(next);
   }).catch(() => fail(res, 401, 'Authentication token is invalid or expired.'));
 }
 
