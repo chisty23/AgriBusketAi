@@ -74,10 +74,17 @@ function smallTalkReply(text) {
   return null;
 }
 
-async function classifyBusinessQuestion(text, options) {
+async function classifyBusinessQuestion(text, options = {}) {
   const apiKey = options.apiKey;
   const models = options.models || [];
+  // The latest message decides the intent. Earlier turns are context only,
+  // so an old sales question cannot turn a new maths or small-talk message into sales.
   if (!apiKey || models.length === 0) return localIntent(text);
+  const history = Array.isArray(options.history)
+    ? options.history.filter(message => message && ['user', 'assistant'].includes(message.role)
+      && typeof message.content === 'string').slice(-8)
+      .map(message => ({ role: message.role, content: message.content.slice(0, 1000) }))
+    : [];
 
   for (const model of models) {
     try {
@@ -98,6 +105,7 @@ async function classifyBusinessQuestion(text, options) {
               role: 'system',
               content: `Classify the user's latest message using the conversation context. Choose one intent only: ${[...allowedIntents].join(', ')}. Use unknown for greetings, small talk, feelings, opinions, general knowledge, jokes, personal conversation, and anything that is not asking about AgriBasket sales, top products, demand forecasts, procurement, inventory risks, or delivery groups. Use the conversation context only to understand follow-up references. Do not force ordinary conversation into a business intent. Return JSON exactly as {"intent":"..."}; never answer the question.`
             },
+            ...history,
             { role: 'user', content: text }
           ]
         })
