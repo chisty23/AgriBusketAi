@@ -72,6 +72,11 @@ The `ux-and-product-management-fixes` branch contains these targeted changes:
 - Basket and procurement recommendations reject malformed stock counts instead of treating fractional or negative counts as unlimited stock.
 - Stock receipt inputs require a non-empty supplier and safe integer quantities; malformed existing stock counts are rejected.
 - Cancellation restocking avoids writing totals outside JavaScript's safe integer range.
+- Product edits use Firestore transactions so concurrent checkouts and stock receipts do not silently overwrite stock deductions.
+- Demand forecasts and procurement recommendations reject unsafe cumulative unit totals; sales revenue is aggregated using validated cents.
+- Guest users can browse the catalogue without a signed-in profile.
+- Customer order history presents cancellations clearly, escapes displayed product data, and safely encodes record IDs in UI actions.
+
 - Orders now require a recorded safe-integer stock quantity; the customer catalogue blocks products with unknown or zero stock.
 - New products require an opening stock count, and demo seed products carry explicitly marked demo quantities.
 - Delivery stops are assigned to Firebase delivery-role accounts. Courier reads and delivery updates are restricted to the assigned UID; operations can reassign queued or dispatched stops.
