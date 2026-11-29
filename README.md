@@ -57,6 +57,9 @@ The `ux-and-product-management-fixes` branch contains these targeted changes:
 - A stale or unavailable product in a customer's basket is identified and must be removed or corrected before checkout.
 - Courier failure reports use an in-app reason form instead of a browser prompt; failed delivery retries do not deduct stock again.
 - Delivery stops are grouped by their recorded delivery area, not an inferred Route A/Route B label.
+- Failed deliveries remain open for account-deletion checks until Operations retries them or closes the order after confirming the returned goods; closing restores stock.
+- Courier completion is rejected if its linked order is missing, mismatched, or not in the Dispatched state.
+- Failed token refresh clears the expired session and returns the user to sign-in instead of leaving a stale signed-in interface.
 - If courier choices fail to load, Operations can still see the delivery stops.
 - Only the assigned courier can complete a dispatched delivery; the linked order and delivery status are updated together.
 - Basket and procurement recommendations reject malformed stock counts instead of treating fractional or negative counts as unlimited stock.
