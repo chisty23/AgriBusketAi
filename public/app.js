@@ -2201,6 +2201,11 @@ async function createProduct(event) {
     price: Number(document.getElementById('new-product-price')?.value),
     stockQuantity: Number(document.getElementById('new-product-stock')?.value)
   };
+  if (!payload.name || !payload.category || !payload.detail
+      || !Number.isFinite(payload.price) || payload.price <= 0
+      || !Number.isSafeInteger(payload.stockQuantity) || payload.stockQuantity < 0) {
+    return notify('Enter valid product details, a positive price, and a whole-number opening stock count.');
+  }
   try {
     const response = await apiFetch(`${API_BASE_URL}/api/products`, {
       method: 'POST',
@@ -2416,21 +2421,24 @@ function renderProcurement() {
     <section class="panel" style="margin-top:20px">
       <h2>Product catalogue management</h2>
       <form class="form-row" onsubmit="createProduct(event)">
-        <input id="new-product-name" class="form-input" placeholder="Product name" required />
-        <input id="new-product-category" class="form-input" placeholder="Category" required />
-        <input id="new-product-detail" class="form-input" placeholder="Pack / detail" required />
-        <input id="new-product-price" class="form-input" type="number" min="0.01" step="0.01" placeholder="Price (Tk)" required />
+        <input id="new-product-name" class="form-input" placeholder="Product name" maxlength="100" autocomplete="off" required />
+        <input id="new-product-category" class="form-input" placeholder="Category" maxlength="60" autocomplete="off" required />
+        <input id="new-product-detail" class="form-input" placeholder="Pack / detail" maxlength="160" autocomplete="off" required />
+        <input id="new-product-price" class="form-input" type="number" min="0.01" max="10000000" step="0.01" placeholder="Selling price (Tk)" required />
+        <input id="new-product-stock" class="form-input" type="number" min="0" max="9007199254740991" step="1" placeholder="Opening stock (units)" aria-label="Opening stock quantity in units" required />
         <button class="primary" type="submit">Add product</button>
       </form>
+      <p class="footnote">Enter the physical opening stock count. Products with unknown stock cannot be ordered.</p>
       <div class="table-wrap" style="margin-top:12px">
         <table>
-          <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>${products.map(product => `<tr>
             <td>${escapeHtml(product.name)}</td><td>${escapeHtml(product.category)}</td>
-            <td>${money(product.price)}</td><td>${escapeHtml(product.stock || 'Unknown')}</td>
+            <td>${money(product.price)}</td><td>${Number.isSafeInteger(product.stockQuantity) ? product.stockQuantity : 'Unverified'} <small class="detail">${escapeHtml(product.stock || 'Unknown')}</small></td>
+            <td><span class="tag ${product.active === false ? 'warn' : 'ok'}">${product.active === false ? 'Inactive' : 'Active'}</span></td>
             <td><button class="outline" onclick="editProduct('${escapeHtml(product.id)}')">Edit</button>
-              <button class="outline" onclick="deleteProduct('${escapeHtml(product.id)}')">Mark unavailable</button></td>
-          </tr>`).join('') || '<tr><td colspan="5">No product records.</td></tr>'}</tbody>
+              <button class="outline" ${product.active === false ? 'disabled' : ''} onclick="deleteProduct('${escapeHtml(product.id)}')">Mark unavailable</button></td>
+          </tr>`).join('') || '<tr><td colspan="6">No product records.</td></tr>'}</tbody>
         </table>
       </div>
     </section>
