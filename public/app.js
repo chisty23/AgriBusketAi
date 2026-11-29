@@ -2493,7 +2493,7 @@ function renderDeliveries() {
           <button class="outline" style="font-size:10px;padding:4px 8px" onclick="updateDeliveryStop('${r.id}','Failed')">Mark Failed</button>
         </div>
       `;
-    } else if (currentUser.role === 'operations' && !r.assignedCourierUid && ['Queued', 'Dispatched'].includes(r.status)) {
+    } else if (currentUser.role === 'operations' && ['Queued', 'Dispatched'].includes(r.status)) {
       actionsHtml = `
         <div style="display:grid;gap:6px;min-width:170px">
           <select id="delivery-courier-${escapeHtml(r.id)}" class="form-input" aria-label="Assign courier for delivery ${escapeHtml(r.id)}">
