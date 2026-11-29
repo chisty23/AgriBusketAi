@@ -18,13 +18,19 @@ function periodSales(orders, days, now = new Date()) {
     const createdAt = asDate(order.createdAt || order.created_at);
     return createdAt && createdAt.getTime() >= start && createdAt.getTime() <= end.getTime();
   });
+  const revenueCents = delivered.reduce((sum, order) => {
+    const rawAmount = order.totalAmount ?? order.total_amount;
+    const amount = Number(rawAmount);
+    const cents = Math.round(amount * 100);
+    if (rawAmount === undefined || rawAmount === null || !Number.isFinite(amount)
+        || amount < 0 || !Number.isSafeInteger(cents)
+        || !Number.isSafeInteger(sum + cents)) return sum;
+    return sum + cents;
+  }, 0);
   return {
     days,
     orders: delivered.length,
-    revenue: delivered.reduce((sum, order) => {
-      const amount = Number(order.totalAmount || order.total_amount || 0);
-      return sum + (Number.isFinite(amount) ? amount : 0);
-    }, 0)
+    revenue: revenueCents / 100
   };
 }
 
