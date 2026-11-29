@@ -307,3 +307,31 @@ test('failed delivery retry requeues only a matching failed order and delivery',
   assert.equal(failedDeliveryRetryUpdates(delivery, { ...order, status: 'Dispatched' }), null);
   assert.equal(failedDeliveryRetryUpdates(delivery, { ...order, id: 'different-order' }), null);
 });
+
+
+test('demand forecast ignores malformed quantities and trims product identifiers', () => {
+  const now = new Date('2026-11-29T00:00:00Z');
+  const orders = [
+    { status: 'Delivered', createdAt: now, items: [
+      { productId: ' rice ', quantity: 2 },
+      { productId: 'rice', quantity: 3 },
+      { productId: 'rice', quantity: '100' },
+      { productId: 'rice', quantity: 1.5 },
+      { productId: 'rice', quantity: -2 }
+    ] },
+    { status: 'Delivered', createdAt: now, items: [{ productId: 'rice', quantity: 1 }] }
+  ];
+  const result = forecastDemand(orders, ['rice'], { weeks: 2, now });
+  assert.equal(result[0].observedUnits, 6);
+  assert.equal(result[0].forecastUnits, null);
+  assert.equal(result[0].observedWeeks, 1);
+});
+
+test('demand forecast safely ignores invalid Firestore Timestamp dates', () => {
+  const now = new Date('2026-11-29T00:00:00Z');
+  const result = forecastDemand([
+    { status: 'Delivered', createdAt: { toDate: () => new Date('invalid') }, items: [{ productId: 'rice', quantity: 2 }] }
+  ], ['rice'], { weeks: 2, now });
+  assert.equal(result[0].observedUnits, 0);
+  assert.equal(result[0].status, 'insufficient_history');
+});
