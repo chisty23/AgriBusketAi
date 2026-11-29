@@ -2,7 +2,8 @@ function analyzeInventory(products, stockLots, options) {
   const now = options && options.now ? new Date(options.now) : new Date();
   const lowStock = products
     .filter(product => product.stock === 'Low stock'
-      || (Number.isFinite(product.stockQuantity)
+      || product.stockQuantity === 0
+      || (Number.isSafeInteger(product.stockQuantity) && product.stockQuantity > 0
         && Number.isFinite(product.reorderPoint)
         && product.stockQuantity <= product.reorderPoint))
     .map(product => ({ productId: product.id, stock: product.stockQuantity ?? null }));
@@ -26,7 +27,7 @@ function analyzeInventory(products, stockLots, options) {
   return {
     lowStock,
     spoilageRisks,
-    spoilageDataAvailable: (stockLots || []).some(lot => lot.expiryDate)
+    spoilageDataAvailable: (stockLots || []).some(lot => lot.expiryDate || lot.expiry_date)
   };
 }
 
