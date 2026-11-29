@@ -54,6 +54,11 @@ The `audit-fixes-2026-11` branch contains these targeted changes:
 - Basket and procurement recommendations reject malformed stock counts instead of treating fractional or negative counts as unlimited stock.
 - Stock receipt inputs require a non-empty supplier and safe integer quantities; malformed existing stock counts are rejected.
 - Cancellation restocking avoids writing totals outside JavaScript's safe integer range.
+- Orders now require a recorded safe-integer stock quantity; the customer catalogue blocks products with unknown or zero stock.
+- New products require an opening stock count, and demo seed products carry explicitly marked demo quantities.
+- Delivery stops are assigned to Firebase delivery-role accounts. Courier reads and delivery updates are restricted to the assigned UID; operations can reassign queued or dispatched stops.
+- Orders cannot move to Dispatched until a courier is assigned. Repeated requests with the same idempotency key return the existing order with HTTP 200.
+- Added `/healthz` for Render liveness checks, API no-store/security headers, and basic login/registration throttles.
 
 These changes are source-level fixes only. Automated tests do not prove live Firebase behavior or the Render deployment. Render health, Firebase Auth, Firestore permissions, real stock counts, and live order/delivery flows still need checks against the deployed service.
 
