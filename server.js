@@ -1125,7 +1125,20 @@ app.post('/api/ai/store-assistant', requireAssistantLimit, asyncRoute(async (req
     ...(process.env.GROQ_API_KEY ? [{ name: 'Groq', apiKey: process.env.GROQ_API_KEY, baseUrl: 'https://api.groq.com/openai/v1', models: [(process.env.GROQ_MODEL || 'openai/gpt-oss-20b')] }] : []),
     ...(process.env.OPENROUTER_API_KEY ? [{ name: 'OpenRouter', apiKey: process.env.OPENROUTER_API_KEY, baseUrl: 'https://openrouter.ai/api/v1', models: openRouterModels }] : [])
   ];
-  const answer = await generateConversationalAnswer(question.trim(), { providers, history });
+  // Give the public shopper assistant only the safe, customer-facing catalogue fields.
+  const products = await getProducts();
+  const storeContext = products
+    .filter(product => product.active !== false)
+    .map(product => ({
+      name: product.name,
+      category: product.category,
+      detail: product.detail || '',
+      price: Number.isFinite(Number(product.price)) ? Number(product.price) : null,
+      availability: product.stock || (Number.isSafeInteger(product.stockQuantity)
+        ? (product.stockQuantity > 0 ? 'In stock' : 'Unavailable')
+        : 'Stock not verified')
+    }));
+  const answer = await generateConversationalAnswer(question.trim(), { providers, history, storeContext });
   return res.json({
     success: true,
     answer: answer || localConversationalFallback(question.trim()) || conversationFallback(question.trim()),
