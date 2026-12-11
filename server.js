@@ -1104,6 +1104,36 @@ app.get('/api/ai/delivery-groups', requireAuth, requireRole('operations'), async
   });
 }));
 
+
+app.post('/api/ai/store-assistant', requireAssistantLimit, asyncRoute(async (req, res) => {
+  const question = req.body && req.body.question;
+  if (typeof question !== 'string' || !question.trim() || question.length > 1000) {
+    return fail(res, 400, 'Question must be a non-empty string of at most 1000 characters.');
+  }
+  const history = Array.isArray(req.body && req.body.history)
+    ? req.body.history.filter(message => message && ['user', 'assistant'].includes(message.role)
+      && typeof message.content === 'string' && message.content.trim())
+      .slice(-8).map(message => ({ role: message.role, content: message.content.trim().slice(0, 1200) }))
+    : [];
+  if (isSimpleGreeting(question)) {
+    return res.json({ success: true, answer: 'Hi! Welcome to AgriBasket. How can I help you today?', aiGenerated: false });
+  }
+  const configuredModels = (process.env.OPENROUTER_MODELS || 'openrouter/free').split(',').map(model => model.trim()).filter(Boolean);
+  const openRouterModels = configuredModels.filter(model => model === 'openrouter/free' || model.endsWith(':free'));
+  if (openRouterModels.length === 0) openRouterModels.push('openrouter/free');
+  const providers = [
+    ...(process.env.GROQ_API_KEY ? [{ name: 'Groq', apiKey: process.env.GROQ_API_KEY, baseUrl: 'https://api.groq.com/openai/v1', models: [(process.env.GROQ_MODEL || 'openai/gpt-oss-20b')] }] : []),
+    ...(process.env.OPENROUTER_API_KEY ? [{ name: 'OpenRouter', apiKey: process.env.OPENROUTER_API_KEY, baseUrl: 'https://openrouter.ai/api/v1', models: openRouterModels }] : [])
+  ];
+  const answer = await generateConversationalAnswer(question.trim(), { providers, history });
+  return res.json({
+    success: true,
+    answer: answer || localConversationalFallback(question.trim()) || conversationFallback(question.trim()),
+    aiGenerated: Boolean(answer),
+    scope: 'public_store_conversation'
+  });
+}));
+
 app.post('/api/ai/business-assistant', requireAuth, requireRole('operations'), requireAssistantLimit, asyncRoute(async (req, res) => {
   const question = req.body && req.body.question;
   if (typeof question !== 'string' || !question.trim() || question.length > 1000) {

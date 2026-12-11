@@ -65,6 +65,8 @@ let toastTimer;
 // Current subscriber profile (populated dynamically when user signs up or logs in)
 let currentUser = null;
 let isLoggedIn = false;
+let recruiterDemoMode = false;
+let demoOrderHistory = [];
 let isConnectedToApi = false;
 let authMode = 'login';
 let authToken = localStorage.getItem('agribasket_id_token');
@@ -387,10 +389,12 @@ function updateHeaderDOM() {
     }
   }
 
+  const demoEntry = document.getElementById('demo-entry');
+  if (demoEntry) { demoEntry.textContent = recruiterDemoMode ? 'Exit Demo' : 'Explore Demo'; demoEntry.onclick = recruiterDemoMode ? exitRecruiterDemo : startRecruiterDemo; }
   const clusterPill = document.getElementById('clusterPill');
   if (clusterPill) {
     if (!isLoggedIn || !currentUser) {
-      clusterPill.textContent = 'Welcome · Please Sign In';
+      clusterPill.textContent = recruiterDemoMode ? 'Recruiter Demo · Sample Data' : 'Welcome · Please Sign In';
     } else if (currentRole === 'operations') {
       clusterPill.textContent = 'Staff · Operations Manager';
     } else if (currentRole === 'delivery') {
@@ -773,6 +777,9 @@ function handleBrandClick() {
 // 7. NAVIGATION & ROLE-BASED ACCESS CONTROL (RBAC) ROUTING
 // ----------------------------------------------------------------------------
 
+function startRecruiterDemo() { recruiterDemoMode = true; clearAuthSession(); currentUser = { id:'recruiter-demo-local', role:'customer', full_name:'Recruiter Demo', email:'demo@agribasket.local', delivery_address:'Sample address · no real delivery', delivery_area:'Dhaka' }; isLoggedIn=true; role='customer'; basket={}; lastOrder=null; userEarlierOrders=demoOrderHistory; products=products.map(product=>({...product,active:product.active!==false,stockQuantity:Number.isSafeInteger(product.stockQuantity)&&product.stockQuantity>0?product.stockQuantity:12,stock:product.stock==='Unavailable'?'In stock':(product.stock||'In stock')})); updateHeaderDOM(); showPage('catalogue'); notify('Recruiter demo started. Orders are simulated and never saved to the live database.'); }
+function exitRecruiterDemo() { recruiterDemoMode=false; currentUser=null; isLoggedIn=false; basket={}; lastOrder=null; userEarlierOrders=[]; role='guest'; authMode='login'; updateHeaderDOM(); paintNav(); showPage('catalogue'); notify('Demo session ended.'); }
+
 function getNavLinks() {
   if (!isLoggedIn || !currentUser) {
     return [
@@ -896,9 +903,7 @@ function setCategory(c) {
   renderCatalogue();
 }
 
-function hasVerifiedStock(product) {
-  return Number.isSafeInteger(product?.stockQuantity) && product.stockQuantity >= 0;
-}
+function hasVerifiedStock(product) { return Number.isSafeInteger(product?.stockQuantity) && (recruiterDemoMode ? product.stockQuantity > 0 : product.stockQuantity >= 0); }
 
 function changeQty(id, delta) {
   if (!isLoggedIn || !currentUser) {
@@ -1222,6 +1227,8 @@ async function confirmOrder() {
     return { id, name: p.name, detail: p.detail, quantity: q, price: p.price };
   });
 
+  if (recruiterDemoMode) { const demoId='DEMO-'+Date.now().toString().slice(-7); lastOrder={id:demoId,date:new Date().toLocaleString(),status:'Received',schedule,total:total(),items:Object.fromEntries(Object.entries(basket)),rawItems:orderItems.map(item=>({productName:item.name,detail:item.detail,quantity:item.quantity}))}; demoOrderHistory.unshift({id:demoId,date:lastOrder.date,status:'Received',total:lastOrder.total}); userEarlierOrders=demoOrderHistory; basket={}; orderIdempotencyKey=null; renderOrders(); notify('Demo order created locally. No live order was submitted.'); return; }
+
   const orderPayload = {
     idempotencyKey: orderIdempotencyKey || (orderIdempotencyKey = crypto.randomUUID()),
     user_id: currentUser.id,
@@ -1304,7 +1311,7 @@ function renderOrders() {
         <h1 class="page-title">Your orders</h1>
         <p class="subhead">Signed in as <span id="orders-user-name">${currentUser ? escapeHtml(currentUser.full_name) : 'Guest'}</span> <span> · </span> Delivery status is refreshed from your order history when this page loads.</p>
       </div>
-      <button class="outline" onclick="loadUserOrdersFromMySQL().then(() => renderOrders())">⟳ Refresh Orders</button>
+      ${recruiterDemoMode ? '<span class="tag ok">Local demo order · not submitted</span>' : '<button class="outline" onclick="loadUserOrdersFromMySQL().then(() => renderOrders())">⟳ Refresh Orders</button>'}
     </div>
     <section class="order-card" style="margin-top:22px">
       <header>
@@ -1331,7 +1338,7 @@ function renderOrders() {
       <div class="order-meta" style="margin-top:14px">
         ${escapeHtml(lastOrder.schedule)} · <span id="orders-user-address">${currentUser ? escapeHtml(currentUser.delivery_address) : 'Delivery address'}</span> · ${money(lastOrder.total)} · pay on delivery
       </div>
-      <div class="callout">This checkout creates one order. The selected schedule is a delivery preference; automatic recurring orders and cutoff enforcement are not active.</div>
+      <div class="callout">${recruiterDemoMode ? 'Recruiter demo: this order is stored only in this browser session. No stock, customer, or Firestore records are changed.' : 'This checkout creates one order. The selected schedule is a delivery preference; automatic recurring orders and cutoff enforcement are not active.'}</div>
     </section>
     <div class="section-bar">
       <div>
@@ -2028,6 +2035,7 @@ async function loadProductsFromMySQL() {
     const res = await apiFetch(`${API_BASE_URL}/api/products`);
     const data = await readApiResponse(res);
     if (Array.isArray(data.data)) products = data.data;
+    if (recruiterDemoMode) products=products.map(product=>({...product,active:product.active!==false,stockQuantity:Number.isSafeInteger(product.stockQuantity)&&product.stockQuantity>0?product.stockQuantity:12,stock:product.stock==='Unavailable'?'In stock':(product.stock||'In stock')}));
     if (page === 'catalogue') renderCatalogue();
   } catch (err) {
     products = [];
@@ -2984,6 +2992,10 @@ function exportSalesCSV() {
   link.click();
   URL.revokeObjectURL(url);
 }
+
+function toggleAssistant(forceOpen) { const panel=document.getElementById('assistant-panel'), launcher=document.getElementById('assistant-launcher'); if(!panel||!launcher)return; const open=typeof forceOpen==='boolean'?forceOpen:panel.hidden; panel.hidden=!open; launcher.setAttribute('aria-expanded',String(open)); if(open)document.getElementById('assistant-input')?.focus(); }
+function appendAssistantMessage(roleName,message) { const list=document.getElementById('assistant-messages'); if(!list)return; const bubble=document.createElement('div'); bubble.className='assistant-bubble '+(roleName==='user'?'assistant-user':'assistant-bot'); bubble.textContent=message; list.appendChild(bubble); list.scrollTop=list.scrollHeight; }
+async function askFloatingAssistant(event) { event.preventDefault(); const input=document.getElementById('assistant-input'), question=input?.value.trim(); if(!question)return; appendAssistantMessage('user',question); input.value=''; try { const response=await apiFetch(API_BASE_URL+'/api/ai/store-assistant',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,history:[]})}); const result=await readApiResponse(response); appendAssistantMessage('assistant',result.answer||'I could not find an answer.'); } catch(error) { const q=question.toLowerCase(); const fallback=q.includes('product')||q.includes('catalogue')?'Browse the catalogue, search by product name, choose quantities, and review your basket. In demo mode, checkout is simulated.':q.includes('order')||q.includes('checkout')?'Add available items to your basket, review quantities, then confirm. Demo orders stay in this browser session and never reach the live database.':'I can explain the AgriBasket demo. Try asking about products, the basket, checkout, or delivery.'; appendAssistantMessage('assistant',recruiterDemoMode?fallback:'The assistant is temporarily unavailable: '+error.message); } }
 
 // ----------------------------------------------------------------------------
 // 10. INITIALIZATION
