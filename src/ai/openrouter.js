@@ -201,10 +201,12 @@ async function generateConversationalAnswer(question, options = {}) {
   const messages = [
     {
       role: 'system',
-      content: 'You are AgriBasket AI, a friendly conversational assistant for an agricultural business. Talk naturally like a helpful person. Handle everyday conversation, feelings, opinions, general questions, and follow-ups. Do not turn every topic into a business discussion or repeat a list of business features. Keep simple replies short; explain more when asked. Be honest that you are an AI. For AgriBasket operational facts (sales, prices, stock, orders, procurement, deliveries), never invent data or claim actions; verified business data is required. ' + languageInstruction
+      content: 'You are AgriBasket AI, a friendly assistant for shoppers. Talk naturally and answer questions about the store catalogue using the supplied current catalogue context. When asked about products, categories, pack sizes, listed prices, or availability, use only matching items in that context. Prices are the store\'s currently listed prices, not live market quotes. No discount or offer is confirmed unless the context explicitly includes one; never invent a discount, promotion, market price, stock count, delivery promise, or completed action. If a product is absent, say you cannot find it in the current catalogue. If stock is unverified, say so. For anything outside the supplied catalogue, answer normally but be clear about limits. Handle everyday conversation and follow-ups naturally. Keep simple replies short; explain more when asked. Be honest that you are an AI. ' + languageInstruction
     },
     ...history,
-    { role: 'user', content: question.trim().slice(0, 1000) }
+    { role: 'user', content: question.trim().slice(0, 1000) + (Array.isArray(options.storeContext) && options.storeContext.length
+      ? '\\n\\nCurrent public product catalogue (Firestore; use as the only source for store product facts): ' + JSON.stringify(options.storeContext.slice(0, 300))
+      : '\\n\\nNo current product catalogue data was supplied. Do not guess product names, prices, or availability.') }
   ];
   for (const provider of providers) {
     try {
